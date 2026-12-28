@@ -123,3 +123,70 @@ test('barrier collision clamps lateral position and bounces outward velocity', (
   assert.equal(state.x, 8.5);
   assert.ok(state.vx < 0, 'Expected velocity to rebound inward');
 });
+
+
+test('tyre forces produce a stable left turn without teleporting the car', () => {
+  let state = createInitialVehicleState(0, 0, 0, 0);
+  state.vz = 25;
+
+  for (let i = 0; i < 60; i++) {
+    state = stepVehiclePhysics(
+      state,
+      { throttle: 0.25, brake: 0, steer: 0.32, handbrake: false },
+      PLAYER_VEHICLE_SPEC,
+      1 / 60,
+      0,
+    );
+  }
+
+  assert.ok(state.yaw > 0, `Expected positive left-turn yaw, got ${state.yaw}`);
+  assert.ok(state.speedKmh > 40, `Expected the car to retain speed, got ${state.speedKmh}`);
+  assert.ok(Number.isFinite(state.lateralSpeed));
+  assert.ok(Math.abs(state.angularVelocity) < 3.6);
+});
+
+test('wet surfaces reduce available tyre grip compared with dry asphalt', () => {
+  const runTurn = (grip: number) => {
+    let state = createInitialVehicleState(0, 0, 0, 0);
+    state.vz = 28;
+    state.surfaceGripMultiplier = grip;
+    for (let i = 0; i < 45; i++) {
+      state = stepVehiclePhysics(
+        state,
+        { throttle: 0.1, brake: 0, steer: 0.42, handbrake: false },
+        PLAYER_VEHICLE_SPEC,
+        1 / 60,
+        0,
+      );
+    }
+    return state;
+  };
+
+  const dry = runTurn(1);
+  const wet = runTurn(0.52);
+  assert.ok(
+    Math.abs(dry.angularVelocity) > Math.abs(wet.angularVelocity),
+    `Expected lower wet-weather yaw response (${dry.angularVelocity} dry vs ${wet.angularVelocity} wet)`,
+  );
+});
+
+test('physics results remain close at 60 Hz and 120 Hz integration rates', () => {
+  const run = (dt: number, steps: number) => {
+    let state = createInitialVehicleState(0, 0, 0, 0);
+    for (let i = 0; i < steps; i++) {
+      state = stepVehiclePhysics(
+        state,
+        { throttle: 0.8, brake: 0, steer: 0.12, handbrake: false },
+        PLAYER_VEHICLE_SPEC,
+        dt,
+        0,
+      );
+    }
+    return state;
+  };
+
+  const at60 = run(1 / 60, 60);
+  const at120 = run(1 / 120, 120);
+  assert.ok(Math.abs(at60.speedKmh - at120.speedKmh) < 2.5);
+  assert.ok(Math.abs(at60.yaw - at120.yaw) < 0.08);
+});
