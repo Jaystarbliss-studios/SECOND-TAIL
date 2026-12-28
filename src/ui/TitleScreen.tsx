@@ -180,13 +180,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button
             type="button"
             data-start="true"
+            disabled={Boolean(loadingLabel)}
             onClick={(e) => {
               e.currentTarget.blur();
-              onStartRace();
+              if (!loadingLabel) onStartRace();
             }}
-            className="px-8 py-3.5 bg-red-600 hover:bg-red-500 active:bg-red-700 text-white font-display font-bold text-lg tracking-wider rounded-lg transition-colors cursor-pointer shadow-lg shadow-red-950/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className={`px-8 py-3.5 text-white font-display font-bold text-lg tracking-wider rounded-lg transition-colors shadow-lg shadow-red-950/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${loadingLabel ? 'bg-neutral-700 cursor-not-allowed opacity-65' : 'bg-red-600 hover:bg-red-500 active:bg-red-700 cursor-pointer'}`}
           >
-            Start Race
+            {loadingLabel ? 'Preparing Race…' : 'Start Race'}
           </button>
 
           <button
