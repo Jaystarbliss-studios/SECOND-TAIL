@@ -1,57 +1,74 @@
 # SECOND TAIL — Asset Integration Guide
 
-**SECOND TAIL** decouples vehicle physics, track splines, AI navigation, camera rigs, and race rules from the visual meshes. You can replace any procedural car, tree, building, road texture, or sky HDRI with downloaded external assets (GLB/glTF, PNG/JPG, HDR) without modifying gameplay code.
+SECOND TAIL decouples vehicle physics, track splines, AI navigation, camera rigs, race rules and visual meshes. Downloaded assets are local files under public/assets/; never use embedded viewer iframes as game objects.
 
-## 1. Directory Structure
+## 1. Download the starter library
 
-Place downloaded assets under `public/assets/`:
+Install dependencies and run:
 
-```text
+~~~bash
+npm run assets:download
+~~~
+
+The downloader:
+- Downloads up to 30 free Mint car GLBs listed in src/assets/vehicle-library.json.
+- Builds a searchable metadata index of up to 1,000 ambientCG materials, terrain assets, HDRIs and 3D models.
+- Downloads a small starter set of relevant ambientCG PBR/terrain archives.
+- Downloads a small set of 2K Poly Haven HDRIs.
+- Writes public/assets/catalog/download-manifest.json and ASSET_CREDITS.md.
+
+The 1,000 records are catalogue entries, not 1,000 high-resolution binary downloads. This keeps Git, deployment size and initial game loading under control. Use on-demand selection for additional entries.
+
+## 2. Directory structure
+
+~~~text
 public/assets/
-  vehicles/      # .glb / .gltf car models (e.g. amg_gt.glb, gt3_rival.glb)
-  environment/   # Grandstands, barriers, rocks, timing towers (.glb)
-  roads/         # Modular curb or gantry models (.glb)
-  vegetation/    # Trees, bushes, grass clumps (.glb)
-  textures/      # Seamless PBR maps (asphalt_albedo.jpg, asphalt_normal.jpg)
-  hdri/          # Equirectangular .hdr sky/lighting maps (e.g. polyhaven_sunset.hdr)
-  audio/         # Optional engine/ambient loops
-  effects/       # Optional particle sprites
-```
+  vehicles/      # .glb / .gltf car models
+  environment/   # grandstands, barriers, rocks, timing towers
+  roads/         # modular road/curb/gantry models
+  vegetation/    # trees, bushes, foliage
+  textures/      # PBR map sets
+  terrain/       # ground/terrain assets and materials
+  hdri/          # equirectangular .hdr files
+  audio/         # engine/ambient loops
+  effects/       # particle sprites
+  catalog/       # vehicle index, ambientCG index, download manifest
+~~~
 
-## 2. Replacing Vehicles with Downloaded GLB Models (e.g. Mint / Sketchfab / itch.io)
+## 3. Loading vehicles
 
-1. Export or inspect your `.glb` so the car faces **`+Z` forward** with **`+Y` up**.
-2. Name the four wheel meshes or pivot groups (e.g., `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR`), and optionally `SteeringWheel` for Cockpit Cam.
-3. Place the `.glb` file in `public/assets/vehicles/my_car.glb`.
-4. Open `src/assets/AssetRegistry.ts` and update the corresponding vehicle entry:
+Use Three.js GLTFLoader. The vehicle visual model must remain separate from VehicleController and VehiclePhysics.
 
-```ts
-player_gt: {
-  id: 'player_gt',
-  label: 'Mercedes-AMG GT R',
-  modelUrl: '/assets/vehicles/amg_gt_r.glb',
-  targetLengthMeters: 4.56,
-  wheelNodeNames: {
-    fl: 'Wheel_FL',
-    fr: 'Wheel_FR',
-    rl: 'Wheel_RL',
-    rr: 'Wheel_RR',
-  },
-  steeringWheelNodeName: 'SteeringWheel',
-},
-```
+- Validate each GLB's format, size, axes, dimensions, centre and materials.
+- Normalize scale using a known real-world target length.
+- Confirm the model's forward axis and rotate the model root if needed.
+- Ground the tyres on the road.
+- Look for named wheel nodes first. Otherwise inspect separate mesh objects and disconnected geometry islands.
+- Only bind steering/spin pivots after all four wheels are identified accurately.
+- If the file is a single joined mesh with no separable wheels, use it for a showroom/traffic visual or keep the procedural vehicle as the driving fallback.
+- Keep the 30-car catalogue separate from the four active race vehicles; load only one player and the opponents required for a race.
 
-### What Automatically Works When Swapping a GLB
-- **Scale & Grounding**: `AssetLoader.loadVehicleModel()` measures the GLB bounding box, scales it to `targetLengthMeters`, and grounds the tires flush at `y = 0`.
-- **Wheel Spin & Steering**: `VehicleController` wraps detected `Wheel_FL/FR` nodes in steering knuckles so front wheels turn with steering and all 4 wheels rotate with forward speed.
-- **Suspension Pitch & Roll**: Applied to the chassis pivot while keeping the contact shadow grounded on the asphalt.
-- **Physics, Collisions, AI & Cameras**: Driven purely by `VehicleConfig.ts` and `VehiclePhysics.ts`.
+## 4. PBR material maps
 
-## 3. Tuning Handling & Proportions (`src/config/VehicleConfig.ts`)
+For ambientCG/Poly Haven surface materials:
+- Base colour/albedo: use the appropriate colour space (sRGB).
+- Normal, roughness, metalness, ambient occlusion and height: use linear data textures (not sRGB).
+- Set repeat wrapping, anisotropy and map tiling according to real-world dimensions.
+- Do not connect a grayscale roughness map to the AO slot or vice versa.
+- Check any normal-map green-channel convention before applying.
+- Preserve procedural placeholders as error fallbacks.
 
-Adjust `wheelbase`, `trackWidth`, `wheelRadius`, `massKg`, `maxEngineForce`, `tireGrip`, and `driftGrip` per vehicle without touching physics math.
+## 5. HDRI environment lighting
 
-## 4. Swapping Asphalt / PBR Textures & HDRIs
+Use the current Three.js RGBE loader for Radiance HDR images (check the installed Three.js version; do not assume an obsolete loader exists). Convert equirectangular environment textures with PMREMGenerator and assign the resulting texture to scene.environment. Dispose old source textures and render targets when replacing an environment.
 
-- **Asphalt / Ground Textures** (from ambientCG): Place seamless albedo, normal, and roughness maps into `public/assets/textures/` and load them via `AssetLoader.loadTexture(url, isColorMap)`.
-- **Environment Lighting** (from Poly Haven): Place an `.hdr` file in `public/assets/hdri/` and load it via `AssetLoader.loadHDRI()` into `PMREMGenerator.fromEquirectangular()` to drive `scene.environment` and `scene.background`.
+## 6. Licensing and performance
+
+- Use only assets whose source licence permits the intended game use.
+- Retain URLs and licence details in ASSET_CREDITS.md and the generated manifest.
+- Prefer 1K/2K maps in real-time scenes.
+- Use compression, mipmaps, LOD and on-demand loading.
+- Never load the full 1,000-entry catalogue into the GPU.
+- Keep large binary downloads out of a single Git commit if they exceed repository or hosting budgets; use a dedicated asset CDN or storage service when appropriate.
+
+See ASSET_LIBRARY_PLAN.md and GOOGLE_AI_STUDIO_ASSET_INTEGRATION_PROMPT.md for the next implementation stage.
