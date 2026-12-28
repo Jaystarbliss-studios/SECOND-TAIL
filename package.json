@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "assets:download": "node scripts/download-assets.mjs"
+    "assets:download": "node scripts/download-assets.mjs",
+    "test": "tsx --test src/vehicles/vehiclePhysics.test.ts src/assets/glbInspector.test.ts src/racing/raceLogic.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
