@@ -167,11 +167,52 @@ function chooseAmbientDownload(asset) {
   }).sort((a, b) => b.score - a.score)[0] || null;
 }
 function isTextureOrTerrain(asset) { return ["material", "terrain"].includes(asset.type); }
+
 function relevanceScore(asset) {
   const text = (asset.id + " " + asset.title + " " + asset.tags.join(" ")).toLowerCase();
   const words = [["asphalt",20],["road",18],["tarmac",18],["terrain",16],["ground",12],["gravel",12],["grass",11],["concrete",10],["pavement",10],["rock",8],["dirt",8],["mud",8],["soil",8],["metal",5],["rubber",5],["sand",4],["stone",4],["bark",3],["foliage",3]];
   return words.reduce((score, item) => score + (text.includes(item[0]) ? item[1] : 0), 0);
 }
+
+function selectAmbientCore(catalog, limit) {
+  const available = catalog.filter(isTextureOrTerrain);
+  const selected = [];
+  const selectedIds = new Set();
+  const buckets = [
+    { ratio: 0.28, tokens: ["asphalt", "road", "tarmac", "pavement"] },
+    { ratio: 0.22, tokens: ["ground", "soil", "dirt", "mud", "terrain", "earth"] },
+    { ratio: 0.17, tokens: ["grass", "bark", "leaf", "leaves", "foliage", "moss", "forest"] },
+    { ratio: 0.17, tokens: ["gravel", "rock", "stone", "pebble", "sand"] },
+    { ratio: 0.16, tokens: ["concrete", "metal", "paving", "brick", "steel", "curb"] }
+  ];
+
+  for (const bucket of buckets) {
+    const quota = Math.max(1, Math.round(limit * bucket.ratio));
+    const candidates = available
+      .filter(asset => !selectedIds.has(asset.id))
+      .filter(asset => {
+        const text = (asset.id + " " + asset.title).toLowerCase();
+        return bucket.tokens.some(token => text.includes(token));
+      })
+      .sort((a, b) => relevanceScore(b) - relevanceScore(a));
+    for (const asset of candidates.slice(0, quota)) {
+      selected.push(asset);
+      selectedIds.add(asset.id);
+    }
+  }
+
+  if (selected.length < limit) {
+    const remainder = available
+      .filter(asset => !selectedIds.has(asset.id))
+      .sort((a, b) => relevanceScore(b) - relevanceScore(a));
+    for (const asset of remainder.slice(0, limit - selected.length)) {
+      selected.push(asset);
+      selectedIds.add(asset.id);
+    }
+  }
+  return selected.slice(0, limit);
+}
+
 async function extractZip(zipPath, destination) {
   await ensureDir(destination);
   try {
@@ -182,28 +223,101 @@ async function extractZip(zipPath, destination) {
     catch { return false; }
   }
 }
+
+async function listTextureMaps(dir, out = []) {
+  const allowed = new Set([".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".exr", ".hdr"]);
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await listTextureMaps(full, out);
+    } else {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (allowed.has(ext)) {
+        out.push(path.relative(ROOT, full).replaceAll(path.sep, "/"));
+      } else if (ext !== ".zip") {
+        await fs.rm(full, { force: true });
+      }
+    }
+  }
+  return out;
+}
+
 async function downloadAmbientAsset(asset) {
   const selected = chooseAmbientDownload(asset);
   if (!selected) return { id: asset.id, status: "catalogue-only", reason: "No direct download URL in API metadata." };
-  const root = path.join(PUBLIC, asset.type === "terrain" ? "terrain" : "textures", "ambientcg", safeName(asset.id));
-  await ensureDir(root);
+  const folder = path.join(PUBLIC, asset.type === "terrain" ? "terrain" : "textures", "ambientcg", safeName(asset.id));
+  await ensureDir(folder);
   const isZip = /\.zip(?:[?#]|$)|zip/i.test(selected.url + " " + selected.keyPath);
   const extension = isZip ? ".zip" : (path.extname(new URL(selected.url).pathname) || ".bin");
-  const destination = path.join(root, safeName(asset.id) + extension);
-  const file = await downloadBinary(selected.url, destination);
-  const extracted = isZip ? await extractZip(destination, root) : false;
-  return { id: asset.id, title: asset.title, type: asset.type, sourceUrl: asset.pageUrl, downloadUrl: selected.url, localPath: path.relative(ROOT, destination).replaceAll(path.sep, "/"), bytes: file.bytes, extracted, status: "downloaded" };
+  const destination = path.join(folder, safeName(asset.id) + extension);
+  const downloaded = await downloadBinary(selected.url, destination);
+
+  if (isZip) {
+    const extracted = await extractZip(destination, folder);
+    if (extracted) {
+      const localFiles = await listTextureMaps(folder);
+      if (localFiles.length > 0) {
+        await fs.rm(destination, { force: true });
+        return {
+          id: asset.id,
+          title: asset.title,
+          type: asset.type,
+          sourceUrl: asset.pageUrl,
+          downloadUrl: selected.url,
+          localPath: path.relative(ROOT, folder).replaceAll(path.sep, "/"),
+          localFiles,
+          mapCount: localFiles.length,
+          bytes: downloaded.bytes,
+          extracted: true,
+          archiveRemoved: true,
+          status: "downloaded"
+        };
+      }
+    }
+    return {
+      id: asset.id,
+      title: asset.title,
+      type: asset.type,
+      sourceUrl: asset.pageUrl,
+      downloadUrl: selected.url,
+      localPath: path.relative(ROOT, destination).replaceAll(path.sep, "/"),
+      bytes: downloaded.bytes,
+      extracted,
+      archiveRemoved: false,
+      status: "downloaded"
+    };
+  }
+
+  return {
+    id: asset.id,
+    title: asset.title,
+    type: asset.type,
+    sourceUrl: asset.pageUrl,
+    downloadUrl: selected.url,
+    localPath: path.relative(ROOT, destination).replaceAll(path.sep, "/"),
+    bytes: downloaded.bytes,
+    extracted: false,
+    status: "downloaded"
+  };
 }
+
 async function downloadAmbientCore(catalog) {
-  const candidates = catalog.filter(isTextureOrTerrain).sort((a, b) => relevanceScore(b) - relevanceScore(a));
-  const selected = options.downloadAllCatalog ? candidates : candidates.slice(0, options.coreMaterials);
+  // Replace only the downloader-managed ambientCG folders, not user-added environment assets.
+  await fs.rm(path.join(PUBLIC, "textures", "ambientcg"), { recursive: true, force: true });
+  await fs.rm(path.join(PUBLIC, "terrain", "ambientcg"), { recursive: true, force: true });
+
+  const selected = options.downloadAllCatalog
+    ? catalog.filter(isTextureOrTerrain)
+    : selectAmbientCore(catalog, options.coreMaterials);
   const results = [];
-  console.log("\n[ambientCG] Downloading " + selected.length + " starter PBR/terrain packages...");
+  console.log("\\n[ambientCG] Downloading " + selected.length + " balanced PBR/terrain packages...");
   for (const asset of selected) {
     try {
       const result = await downloadAmbientAsset(asset);
       results.push(result);
-      console.log("  " + (result.status === "downloaded" ? "✓ " : "· ") + asset.title);
+      console.log("  " + (result.status === "downloaded" ? "✓ " : "· ") + asset.title +
+        (result.mapCount ? " (" + result.mapCount + " maps)" : ""));
     } catch (error) {
       results.push({ id: asset.id, title: asset.title, status: "failed", error: error.message });
       console.error("  ✗ " + asset.id + ": " + error.message);
