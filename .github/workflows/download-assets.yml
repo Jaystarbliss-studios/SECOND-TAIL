@@ -1,0 +1,46 @@
+name: Download SECOND TAIL free assets
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".asset-download-trigger"
+
+permissions:
+  contents: write
+
+jobs:
+  download-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download free vehicle, surface and environment assets
+        run: node scripts/download-assets.mjs --cars 30 --catalog-limit 1000 --core-materials 18 --core-hdris 5
+
+      - name: Commit downloaded assets to main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/assets ASSET_CREDITS.md
+          if git diff --cached --quiet; then
+            echo "No downloaded asset changes to commit."
+            exit 0
+          fi
+          git commit -m "assets: add free CC0 vehicles and environment library"
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main
