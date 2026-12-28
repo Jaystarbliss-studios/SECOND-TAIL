@@ -328,7 +328,7 @@ export function stepVehiclePhysics(
   // Automatic 6-speed gearbox and rev response.
   const absKmh = Math.abs(nextForwardSpeed) * 3.6;
   let gear = 1;
-  if (nextForwardSpeed < -0.5) {
+  if (nextForwardSpeed < -0.1) {
     gear = -1;
   } else {
     for (let g = 1; g < GEAR_MAX_SPEEDS_KMH.length; g++) {
