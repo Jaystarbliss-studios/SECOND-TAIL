@@ -92,7 +92,11 @@ export class EnvironmentManager {
     this.sunLight.position.set(140, 160, 90);
     if (!isSoftwareGl) {
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(1024, 1024);
+      const initialShadowResolution = Math.min(
+        2048,
+        this.renderer.capabilities.maxTextureSize,
+      );
+      this.sunLight.shadow.mapSize.set(initialShadowResolution, initialShadowResolution);
       const d = 140;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
@@ -185,6 +189,26 @@ export class EnvironmentManager {
     if (this.farTreesMeshGroup) {
       this.farTreesMeshGroup.visible = quality === 'high';
     }
+
+    // Adaptive shadow resolution follows the same high/balanced quality
+    // decision as the render scale. Recreate the map only when its size
+    // actually changes, and respect the GPU's maximum texture dimension.
+    if (!this.isSoftwareGl && this.sunLight.castShadow) {
+      const desired = quality === 'high' ? 2048 : 1024;
+      const resolution = Math.max(
+        512,
+        Math.min(desired, this.renderer.capabilities.maxTextureSize),
+      );
+      const shadow = this.sunLight.shadow;
+      if (shadow.mapSize.x !== resolution || shadow.mapSize.y !== resolution) {
+        shadow.map?.dispose();
+        shadow.map = null;
+        shadow.mapSize.set(resolution, resolution);
+        shadow.needsUpdate = true;
+        shadow.camera.updateProjectionMatrix();
+      }
+    }
+
     this.updateReflectorVisibility();
     this.updateSunShaftVisibility();
   }
