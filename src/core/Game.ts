@@ -116,6 +116,8 @@ export class SecondTailGame {
   private lastHudPushTime = 0;
   private frameId = 0;
   private lastFrameTime = performance.now();
+  private simulationAccumulator = 0;
+  private readonly fixedSimulationStep = 1 / 60;
   private disposed = false;
   private modalOpen = false;
   private loadingLabel: string | null = null;
@@ -510,6 +512,8 @@ export class SecondTailGame {
       this.audio.unlock();
     }
     this.keysPressed.clear();
+    this.simulationAccumulator = 0;
+    this.lastFrameTime = performance.now();
     this.resetGridPositions();
     this.raceElapsedMs = 0;
     this.countdownTimer = GAME_CONFIG.countdownSeconds;
@@ -528,11 +532,13 @@ export class SecondTailGame {
   public togglePause(): void {
     if (this.phase === 'playing' || this.phase === 'countdown') {
       this.keysPressed.clear();
+      this.simulationAccumulator = 0;
       this.setPhase('paused');
       this.audio.updateTelemetry(900, 0, false);
       this.pushHudTelemetry(true);
     } else if (this.phase === 'paused') {
       this.keysPressed.clear();
+      this.simulationAccumulator = 0;
       this.lastFrameTime = performance.now();
       this.setPhase(this.countdownTimer > 0 ? 'countdown' : 'playing');
       this.pushHudTelemetry(true);
@@ -541,6 +547,8 @@ export class SecondTailGame {
 
   public returnToTitle(): void {
     this.keysPressed.clear();
+    this.simulationAccumulator = 0;
+    this.lastFrameTime = performance.now();
     this.resetGridPositions();
     this.audio.updateTelemetry(900, 0, false);
     this.setPhase('title');
@@ -646,13 +654,34 @@ export class SecondTailGame {
       this.keysPressed.has('KeyD') ||
       this.keysPressed.has('ArrowRight') ||
       this.touchInput.right;
-    const handbrake = this.keysPressed.has('Space') || this.touchInput.handbrake;
 
+    // Browser Gamepad API support also covers USB wheels and pedals that
+    // expose themselves as a standard controller. The common mapping is
+    // left stick X = steering, LT = brake, RT = throttle, A = handbrake.
+    let gamepadThrottle = 0;
+    let gamepadBrake = 0;
+    let gamepadSteer = 0;
+    let gamepadHandbrake = false;
+    if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+      const pad = Array.from(navigator.getGamepads()).find((candidate) => candidate?.connected);
+      if (pad) {
+        const axis = pad.axes[0] ?? 0;
+        gamepadSteer = Math.abs(axis) > 0.08 ? -Math.sign(axis) * ((Math.abs(axis) - 0.08) / 0.92) : 0;
+        gamepadThrottle = pad.buttons[7]?.value ?? 0;
+        gamepadBrake = pad.buttons[6]?.value ?? 0;
+        gamepadHandbrake = Boolean(pad.buttons[0]?.pressed);
+      }
+    }
+
+    const keyboardSteer = (left ? 1 : 0) - (right ? 1 : 0);
     return {
-      throttle: up ? 1 : 0,
-      brake: down ? 1 : 0,
-      steer: (left ? 1 : 0) - (right ? 1 : 0),
-      handbrake,
+      throttle: Math.max(up ? 1 : 0, gamepadThrottle),
+      brake: Math.max(down ? 1 : 0, gamepadBrake),
+      steer: Math.abs(gamepadSteer) > 0.01 ? gamepadSteer : keyboardSteer,
+      handbrake:
+        this.keysPressed.has('Space') ||
+        this.touchInput.handbrake ||
+        gamepadHandbrake,
     };
   }
 
@@ -882,14 +911,25 @@ export class SecondTailGame {
     if (this.disposed) return;
 
     const now = performance.now();
-    const rawDt = (now - this.lastFrameTime) / 1000;
+    const rawDt = Math.max(0, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
 
-    let remaining = Math.min(Math.max(rawDt, 0.001), this.gameRenderer.isSoftwareGl ? 0.16 : GAME_CONFIG.maxDeltaTime);
-    while (remaining > 0.0005) {
-      const stepDt = Math.min(remaining, 0.033);
-      this.stepSimulation(stepDt);
-      remaining -= stepDt;
+    // A fixed 60 Hz simulation keeps tyre forces, steering and collisions
+    // consistent across 30/60/120 Hz displays. A short catch-up budget avoids
+    // dropping ordinary slow frames; a long tab-suspension gap is discarded.
+    this.simulationAccumulator += Math.min(rawDt, 0.20);
+    let steps = 0;
+    const maxCatchUpSteps = 5;
+    while (
+      this.simulationAccumulator >= this.fixedSimulationStep &&
+      steps < maxCatchUpSteps
+    ) {
+      this.stepSimulation(this.fixedSimulationStep);
+      this.simulationAccumulator -= this.fixedSimulationStep;
+      steps++;
+    }
+    if (steps === maxCatchUpSteps && this.simulationAccumulator > this.fixedSimulationStep) {
+      this.simulationAccumulator = this.fixedSimulationStep;
     }
 
     this.gameRenderer.render(this.scene, this.cameraSys.camera);
