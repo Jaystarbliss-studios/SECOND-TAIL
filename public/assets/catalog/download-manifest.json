@@ -1,0 +1,587 @@
+{
+  "generatedAt": "2026-12-28T11:59:50.478Z",
+  "project": "SECOND TAIL",
+  "requested": {
+    "cars": 30,
+    "catalogLimit": 1000,
+    "coreMaterials": 18,
+    "coreHdris": 5,
+    "downloadAllCatalog": false,
+    "skipCars": false,
+    "skipAmbientCG": false,
+    "skipPolyHaven": false
+  },
+  "actual": {
+    "vehicleModelsDownloaded": 30,
+    "ambientCGAssetsCatalogued": 1000,
+    "ambientCGFilesDownloaded": 18,
+    "polyHavenHdrisDownloaded": 5
+  },
+  "sources": {
+    "mint": "https://mint.gg/free-realistic-3d-car-models",
+    "ambientCG": "https://ambientcg.com/",
+    "polyHaven": "https://polyhaven.com/"
+  },
+  "note": "The ambientCG catalogue is metadata-first. Only the starter subset is downloaded unless --download-all-catalog is explicitly supplied.",
+  "downloads": {
+    "vehicles": [
+      {
+        "id": "realistic_modern_car",
+        "label": "Realistic Modern Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/realistic-modern-car",
+        "localPath": "public/assets/vehicles/realistic-modern-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1881256,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "red_sports_car",
+        "label": "Red Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/red-sports-car",
+        "localPath": "public/assets/vehicles/red-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1853660,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "silver_sedan_car",
+        "label": "Silver Sedan Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/silver-sedan-car",
+        "localPath": "public/assets/vehicles/silver-sedan-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 2008392,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "black_sports_car",
+        "label": "Black Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/black-sports-car",
+        "localPath": "public/assets/vehicles/black-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1894204,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "black_and_white_police_car",
+        "label": "Black and White Police Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/black-and-white-police-car",
+        "localPath": "public/assets/vehicles/black-and-white-police-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1727360,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "gt_race_car",
+        "label": "GT Race Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/gt-race-car",
+        "localPath": "public/assets/vehicles/gt-race-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1940860,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "black_sedan_car",
+        "label": "Black Sedan Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/black-sedan-car",
+        "localPath": "public/assets/vehicles/black-sedan-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1864892,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "blue_sports_car",
+        "label": "Blue Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/blue-sports-car",
+        "localPath": "public/assets/vehicles/blue-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1820884,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "1990s_family_sedan",
+        "label": "1990s Family Sedan",
+        "sourceUrl": "https://mint.gg/free-3d-models/1990s-family-sedan",
+        "localPath": "public/assets/vehicles/1990s-family-sedan.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1791052,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "supercar",
+        "label": "Supercar",
+        "sourceUrl": "https://mint.gg/free-3d-models/supercar",
+        "localPath": "public/assets/vehicles/supercar.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1817236,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "black_suv",
+        "label": "Black SUV",
+        "sourceUrl": "https://mint.gg/free-3d-models/black-suv",
+        "localPath": "public/assets/vehicles/black-suv.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1918232,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "blue_sedan_car",
+        "label": "Blue Sedan Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/blue-sedan-car",
+        "localPath": "public/assets/vehicles/blue-sedan-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1932136,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "electric_hypercar",
+        "label": "Electric Hypercar",
+        "sourceUrl": "https://mint.gg/free-3d-models/electric-hypercar",
+        "localPath": "public/assets/vehicles/electric-hypercar.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1530680,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "formula_race_car",
+        "label": "Formula Race Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/formula-race-car",
+        "localPath": "public/assets/vehicles/formula-race-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1713188,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "jdm_tuner_sports_car",
+        "label": "JDM Tuner Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/jdm-tuner-sports-car",
+        "localPath": "public/assets/vehicles/jdm-tuner-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1873868,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "2000s_sport_compact_car",
+        "label": "2000s Sport Compact Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/2000s-sport-compact-car",
+        "localPath": "public/assets/vehicles/2000s-sport-compact-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 2078568,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "police_suv",
+        "label": "Police SUV",
+        "sourceUrl": "https://mint.gg/free-3d-models/police-suv",
+        "localPath": "public/assets/vehicles/police-suv.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1602388,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "cyberpunk_sports_car",
+        "label": "Cyberpunk Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/cyberpunk-sports-car",
+        "localPath": "public/assets/vehicles/cyberpunk-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1289540,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "blue_hatchback_car",
+        "label": "Blue Hatchback Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/blue-hatchback-car",
+        "localPath": "public/assets/vehicles/blue-hatchback-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1681056,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "beige_sedan_car",
+        "label": "Beige Sedan Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/beige-sedan-car",
+        "localPath": "public/assets/vehicles/beige-sedan-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1877840,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "beige_hatchback_car",
+        "label": "Beige Hatchback Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/beige-hatchback-car",
+        "localPath": "public/assets/vehicles/beige-hatchback-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 2081472,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "black_luxury_car",
+        "label": "Black Luxury Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/black-luxury-car",
+        "localPath": "public/assets/vehicles/black-luxury-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1904440,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "european_police_car",
+        "label": "European Police Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/european-police-car",
+        "localPath": "public/assets/vehicles/european-police-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1979328,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "1990s_supercar",
+        "label": "1990s Supercar",
+        "sourceUrl": "https://mint.gg/free-3d-models/1990s-supercar",
+        "localPath": "public/assets/vehicles/1990s-supercar.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1770180,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "track_only_hypercar",
+        "label": "Track-Only Hypercar",
+        "sourceUrl": "https://mint.gg/free-3d-models/track-only-hypercar",
+        "localPath": "public/assets/vehicles/track-only-hypercar.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 2140176,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "1960s_fastback_coupe",
+        "label": "1960s Fastback Coupe",
+        "sourceUrl": "https://mint.gg/free-3d-models/1960s-fastback-coupe",
+        "localPath": "public/assets/vehicles/1960s-fastback-coupe.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1906448,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "black_car",
+        "label": "Realistic Black Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/black-car",
+        "localPath": "public/assets/vehicles/black-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1669836,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "gold_sports_car",
+        "label": "Gold Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/gold-sports-car",
+        "localPath": "public/assets/vehicles/gold-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1929232,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "1960s_italian_sports_car",
+        "label": "1960s Italian Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/1960s-italian-sports-car",
+        "localPath": "public/assets/vehicles/1960s-italian-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1719008,
+        "contentType": "model/gltf-binary"
+      },
+      {
+        "id": "gray_sports_car",
+        "label": "Gray Sports Car",
+        "sourceUrl": "https://mint.gg/free-3d-models/gray-sports-car",
+        "localPath": "public/assets/vehicles/gray-sports-car.glb",
+        "licence": "CC0-1.0",
+        "status": "downloaded",
+        "bytes": 1772904,
+        "contentType": "model/gltf-binary"
+      }
+    ],
+    "ambientCG": [
+      {
+        "id": "Pathway004",
+        "title": "Pathway 004",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Pathway004",
+        "downloadUrl": "https://ambientcg.com/get?file=Pathway004_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Pathway004/Pathway004.zip",
+        "bytes": 5405042,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Asphalt033",
+        "title": "Asphalt 033",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Asphalt033",
+        "downloadUrl": "https://ambientcg.com/get?file=Asphalt033_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Asphalt033/Asphalt033.zip",
+        "bytes": 9722569,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road012A",
+        "title": "Road 012 A",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road012A",
+        "downloadUrl": "https://ambientcg.com/get?file=Road012A_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road012A/Road012A.zip",
+        "bytes": 8289146,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road007",
+        "title": "Road 007",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road007",
+        "downloadUrl": "https://ambientcg.com/get?file=Road007_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road007/Road007.zip",
+        "bytes": 6520659,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road008A",
+        "title": "Road 008 A",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road008A",
+        "downloadUrl": "https://ambientcg.com/get?file=Road008A_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road008A/Road008A.zip",
+        "bytes": 8046136,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road013A",
+        "title": "Road 013 A",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road013A",
+        "downloadUrl": "https://ambientcg.com/get?file=Road013A_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road013A/Road013A.zip",
+        "bytes": 8055516,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road012B",
+        "title": "Road 012 B",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road012B",
+        "downloadUrl": "https://ambientcg.com/get?file=Road012B_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road012B/Road012B.zip",
+        "bytes": 8243211,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road015C",
+        "title": "Road 015 C",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road015C",
+        "downloadUrl": "https://ambientcg.com/get?file=Road015C_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road015C/Road015C.zip",
+        "bytes": 8457725,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road009C",
+        "title": "Road 009 C",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road009C",
+        "downloadUrl": "https://ambientcg.com/get?file=Road009C_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road009C/Road009C.zip",
+        "bytes": 7795234,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road008B",
+        "title": "Road 008 B",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road008B",
+        "downloadUrl": "https://ambientcg.com/get?file=Road008B_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road008B/Road008B.zip",
+        "bytes": 7882601,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road012C",
+        "title": "Road 012 C",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road012C",
+        "downloadUrl": "https://ambientcg.com/get?file=Road012C_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road012C/Road012C.zip",
+        "bytes": 9096336,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road011A",
+        "title": "Road 011 A",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road011A",
+        "downloadUrl": "https://ambientcg.com/get?file=Road011A_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road011A/Road011A.zip",
+        "bytes": 7902847,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road014A",
+        "title": "Road 014 A",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road014A",
+        "downloadUrl": "https://ambientcg.com/get?file=Road014A_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road014A/Road014A.zip",
+        "bytes": 8160497,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road015A",
+        "title": "Road 015 A",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road015A",
+        "downloadUrl": "https://ambientcg.com/get?file=Road015A_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road015A/Road015A.zip",
+        "bytes": 8073363,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road008C",
+        "title": "Road 008 C",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road008C",
+        "downloadUrl": "https://ambientcg.com/get?file=Road008C_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road008C/Road008C.zip",
+        "bytes": 7561932,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road014C",
+        "title": "Road 014 C",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road014C",
+        "downloadUrl": "https://ambientcg.com/get?file=Road014C_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road014C/Road014C.zip",
+        "bytes": 8174931,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road009B",
+        "title": "Road 009 B",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road009B",
+        "downloadUrl": "https://ambientcg.com/get?file=Road009B_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road009B/Road009B.zip",
+        "bytes": 7637759,
+        "extracted": true,
+        "status": "downloaded"
+      },
+      {
+        "id": "Road015B",
+        "title": "Road 015 B",
+        "type": "material",
+        "sourceUrl": "https://ambientcg.com/a/Road015B",
+        "downloadUrl": "https://ambientcg.com/get?file=Road015B_1K-JPG.zip",
+        "localPath": "public/assets/textures/ambientcg/Road015B/Road015B.zip",
+        "bytes": 7894388,
+        "extracted": true,
+        "status": "downloaded"
+      }
+    ],
+    "polyHaven": [
+      {
+        "id": "glasshouse_sunset",
+        "title": "Glasshouse Sunset",
+        "sourceUrl": "https://polyhaven.com/a/glasshouse_sunset",
+        "localPath": "public/assets/hdri/polyhaven_glasshouse_sunset_2k.hdr",
+        "licence": "CC0-1.0",
+        "resolution": "2k",
+        "format": "hdr",
+        "bytes": 6149491,
+        "status": "downloaded"
+      },
+      {
+        "id": "sunset_jhbcentral",
+        "title": "Joburg Central Sunset",
+        "sourceUrl": "https://polyhaven.com/a/sunset_jhbcentral",
+        "localPath": "public/assets/hdri/polyhaven_sunset_jhbcentral_2k.hdr",
+        "licence": "CC0-1.0",
+        "resolution": "2k",
+        "format": "hdr",
+        "bytes": 6099369,
+        "status": "downloaded"
+      },
+      {
+        "id": "cedar_bridge_sunset_1",
+        "title": "Cedar Bridge Sunset 1",
+        "sourceUrl": "https://polyhaven.com/a/cedar_bridge_sunset_1",
+        "localPath": "public/assets/hdri/polyhaven_cedar_bridge_sunset_1_2k.hdr",
+        "licence": "CC0-1.0",
+        "resolution": "2k",
+        "format": "hdr",
+        "bytes": 6475471,
+        "status": "downloaded"
+      },
+      {
+        "id": "industrial_sunset_02_puresky",
+        "title": "Industrial Sunset 02 (Pure Sky)",
+        "sourceUrl": "https://polyhaven.com/a/industrial_sunset_02_puresky",
+        "localPath": "public/assets/hdri/polyhaven_industrial_sunset_02_puresky_2k.hdr",
+        "licence": "CC0-1.0",
+        "resolution": "2k",
+        "format": "hdr",
+        "bytes": 4132592,
+        "status": "downloaded"
+      },
+      {
+        "id": "industrial_sunset_puresky",
+        "title": "Industrial Sunset (Pure Sky)",
+        "sourceUrl": "https://polyhaven.com/a/industrial_sunset_puresky",
+        "localPath": "public/assets/hdri/polyhaven_industrial_sunset_puresky_2k.hdr",
+        "licence": "CC0-1.0",
+        "resolution": "2k",
+        "format": "hdr",
+        "bytes": 4344656,
+        "status": "downloaded"
+      }
+    ]
+  }
+}
