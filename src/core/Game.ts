@@ -981,7 +981,7 @@ export class SecondTailGame {
     }
 
     if (this.phase === 'title') {
-      if (e.code === 'Enter' || e.code === 'Space') {
+      if ((e.code === 'Enter' || e.code === 'Space') && !this.loadingLabel && !this.modalOpen) {
         e.preventDefault();
         this.startRace();
       }
