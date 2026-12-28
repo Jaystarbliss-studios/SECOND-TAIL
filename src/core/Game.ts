@@ -235,7 +235,7 @@ export class SecondTailGame {
     this.scene.add(this.player.visual.root);
     this.allVehicles.push(this.player);
 
-    void this.loadInitialLocalAssets();
+    const initialAssetsReady = this.loadInitialLocalAssets();
 
     this.resetProgressTrackers();
     this.cameraSys.snapToVehicle(this.player);
@@ -253,11 +253,16 @@ export class SecondTailGame {
 
     this.bindEvents();
 
+    this.setPhase('title');
+    this.cameraSys.snapToTitleShowcase(this.player);
+
     if (initialAutostart) {
-      this.startRace(false);
+      // Keep scripted/autostart runs on the same high-detail asset path as a
+      // manual start; do not launch the procedural placeholder while GLBs load.
+      void initialAssetsReady.then(() => {
+        if (!this.disposed) this.startRace(false);
+      });
     } else {
-      this.setPhase('title');
-      this.cameraSys.snapToTitleShowcase(this.player);
       this.pushHudTelemetry(true);
     }
 
