@@ -122,11 +122,10 @@ Run:
 ~~~bash
 npm install
 npm run lint
-npm test
 npm run build
 ~~~
 
-If a test script is not present, inspect package.json and run the equivalent test command. Fix TypeScript/build errors and test at least one player car, one AI opponent, track loading, a PBR road material, one HDRI and one quality fallback.
+The repository currently has no npm test script. Run the available checks, and exercise race logic and vehicle physics through the existing test files or browser smoke tests if a test runner is added. Fix TypeScript/build errors and test at least one player car, one AI opponent, track loading, a PBR road material, one HDRI and one quality fallback.
 
 Do not change repository history or delete working systems. Commit the completed implementation and downloaded asset files to main after successful verification.
 
