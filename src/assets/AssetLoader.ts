@@ -251,13 +251,34 @@ function splitSingleMeshIntoWheels(
     subGeo.computeBoundingBox();
     subGeo.computeBoundingSphere();
 
-    const m = new THREE.Mesh(subGeo, mesh.material);
+    // The split parts no longer share the source mesh's material instance:
+    // clearcoat changes on the chassis must not mutate or dispose the tyre finish.
+    const material = Array.isArray(mesh.material)
+      ? mesh.material.map((entry) => entry.clone())
+      : mesh.material.clone();
+    const m = new THREE.Mesh(subGeo, material);
     m.name = name;
     m.castShadow = mesh.castShadow;
     m.receiveShadow = mesh.receiveShadow;
+    m.visible = mesh.visible;
+    m.renderOrder = mesh.renderOrder;
+    m.frustumCulled = mesh.frustumCulled;
+    m.layers.mask = mesh.layers.mask;
+    m.rotation.order = mesh.rotation.order;
+    m.quaternion.copy(mesh.quaternion);
+    m.scale.copy(mesh.scale);
+
+    // Recreate the original mesh transform while moving each extracted wheel
+    // geometry's origin to its hub. The hub offset must be rotated and scaled
+    // by the original mesh transform before it is added to the object position.
+    m.position.copy(mesh.position);
     if (pivotCenter) {
-      m.position.set(pivotCenter[0], pivotCenter[1], pivotCenter[2]);
+      const hubOffset = new THREE.Vector3(...pivotCenter)
+        .multiply(mesh.scale)
+        .applyQuaternion(mesh.quaternion);
+      m.position.add(hubOffset);
     }
+    m.updateMatrix();
     return m;
   };
 
@@ -287,43 +308,85 @@ function splitSingleMeshIntoWheels(
 function applySelectiveAutomotiveClearcoat(root: THREE.Object3D, isSoftwareGl: boolean): void {
   if (isSoftwareGl) return;
 
+  const excludedName = /(wheel|tire|tyre|rubber|glass|window|carbon|fabric|cloth|seat)/i;
+  const bodyName = /(paint|body|chassis|exterior|livery|shell)/i;
+
+  const enhanceMaterial = (source: THREE.Material, meshName: string): THREE.Material => {
+    const materialName = source.name || '';
+    if (excludedName.test(meshName) || excludedName.test(materialName)) return source;
+
+    const standard = source as THREE.MeshStandardMaterial;
+    if (!standard.isMeshStandardMaterial) return source;
+
+    const isExplicitPaint = bodyName.test(meshName) || bodyName.test(materialName);
+    const isPhysical = (standard as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial;
+    const physical = isPhysical
+      ? standard.clone() as THREE.MeshPhysicalMaterial
+      : new THREE.MeshPhysicalMaterial({
+          name: standard.name,
+          color: standard.color.clone(),
+          map: standard.map,
+          lightMap: standard.lightMap,
+          lightMapIntensity: standard.lightMapIntensity,
+          aoMap: standard.aoMap,
+          aoMapIntensity: standard.aoMapIntensity,
+          emissive: standard.emissive.clone(),
+          emissiveMap: standard.emissiveMap,
+          emissiveIntensity: standard.emissiveIntensity,
+          bumpMap: standard.bumpMap,
+          bumpScale: standard.bumpScale,
+          normalMap: standard.normalMap,
+          normalMapType: standard.normalMapType,
+          normalScale: standard.normalScale.clone(),
+          displacementMap: standard.displacementMap,
+          displacementScale: standard.displacementScale,
+          displacementBias: standard.displacementBias,
+          roughnessMap: standard.roughnessMap,
+          metalnessMap: standard.metalnessMap,
+          roughness: standard.roughness,
+          metalness: standard.metalness,
+          alphaMap: standard.alphaMap,
+          alphaTest: standard.alphaTest,
+          transparent: standard.transparent,
+          opacity: standard.opacity,
+          side: standard.side,
+          depthWrite: standard.depthWrite,
+          depthTest: standard.depthTest,
+          vertexColors: standard.vertexColors,
+          flatShading: standard.flatShading,
+          wireframe: standard.wireframe,
+          envMap: standard.envMap,
+          envMapIntensity: standard.envMapIntensity,
+          fog: standard.fog,
+          dithering: standard.dithering,
+          blending: standard.blending,
+          toneMapped: standard.toneMapped,
+          polygonOffset: standard.polygonOffset,
+          polygonOffsetFactor: standard.polygonOffsetFactor,
+          polygonOffsetUnits: standard.polygonOffsetUnits,
+        });
+
+    // Keep the authored roughness and metalness maps. Clearcoat adds a
+    // controlled automotive reflection layer without turning rubber, glass,
+    // or all base surfaces into unrealistically polished paint.
+    physical.clearcoat = Math.max(
+      (physical as THREE.MeshPhysicalMaterial).clearcoat ?? 0,
+      isExplicitPaint ? 0.62 : 0.28,
+    );
+    physical.clearcoatRoughness = isExplicitPaint ? 0.14 : 0.24;
+    physical.envMapIntensity = Math.max(physical.envMapIntensity ?? 0.8, 0.9);
+    source.dispose();
+    return physical;
+  };
+
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const matName = !Array.isArray(mesh.material) ? mesh.material?.name?.toLowerCase() ?? '' : '';
-    const nodeName = mesh.name.toLowerCase();
-    if (
-      nodeName.startsWith('wheel_') ||
-      matName.includes('tire') ||
-      matName.includes('rubber') ||
-      matName.includes('carbon') ||
-      matName.includes('matte') ||
-      matName.includes('glass')
-    ) {
-      return;
+    if (!mesh.isMesh || !mesh.material) return;
+    if (Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.map((material) => enhanceMaterial(material, mesh.name));
+    } else {
+      mesh.material = enhanceMaterial(mesh.material, mesh.name);
     }
-
-    const src = Array.isArray(mesh.material) ? null : (mesh.material as THREE.MeshStandardMaterial);
-    if (!src || !src.isMeshStandardMaterial) return;
-    if ((src.roughness ?? 0.5) > 0.65 && !matName.includes('paint')) return;
-
-    const phys = new THREE.MeshPhysicalMaterial({
-      name: src.name,
-      color: src.color.clone(),
-      map: src.map,
-      normalMap: src.normalMap,
-      roughnessMap: src.roughnessMap,
-      metalnessMap: src.metalnessMap,
-      aoMap: src.aoMap,
-      roughness: Math.min(src.roughness ?? 0.35, 0.38),
-      metalness: Math.max(src.metalness ?? 0.25, 0.2),
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 0.85,
-      side: src.side,
-    });
-    mesh.material = phys;
-    src.dispose();
   });
 }
 
@@ -332,7 +395,7 @@ export class AssetLoader {
   private readonly gltfLoader: GLTFLoader;
   private readonly textureLoader: THREE.TextureLoader;
   private readonly hdrLoader: HDRLoader;
-  private readonly maxAnisotropy: number;
+  private maxAnisotropy: number;
 
   private readonly modelCache = new Map<string, GLTF>();
   private readonly pbrCache = new Map<string, Promise<LoadedPBRMaterialSet>>();
@@ -360,6 +423,18 @@ export class AssetLoader {
 
   public setProgressListener(cb: (progress: AssetLoadProgress) => void): void {
     this.progressListener = cb;
+  }
+
+  /** Apply a graphics-quality anisotropy tier to existing and future PBR maps. */
+  public setMaxAnisotropy(value: number): void {
+    this.maxAnisotropy = Math.max(1, Math.floor(value));
+    this.pbrCache.forEach((promise) => {
+      void promise.then((set) => {
+        for (const texture of [set.map, set.normalMap, set.roughnessMap, set.aoMap, set.bumpMap]) {
+          if (texture) texture.anisotropy = this.maxAnisotropy;
+        }
+      }).catch(() => undefined);
+    });
   }
 
   public createAbortController(): AbortController {
