@@ -2,8 +2,60 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { GraphicsQuality } from '../config/GameConfig';
+
+export interface ColorGradingSettings {
+  exposure: number; // 0.65 - 1.35 (default 0.96)
+  contrast: number; // 0.85 - 1.25 (default 1.04)
+  saturation: number; // 0.70 - 1.35 (default 1.06)
+  temperature: number; // -0.25 (cool) to +0.25 (warm), default 0.0
+}
+
+export const DEFAULT_COLOR_GRADING: ColorGradingSettings = {
+  exposure: 0.96,
+  contrast: 1.04,
+  saturation: 1.06,
+  temperature: 0.0,
+};
+
+const ColorGradingShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uContrast: { value: DEFAULT_COLOR_GRADING.contrast },
+    uSaturation: { value: DEFAULT_COLOR_GRADING.saturation },
+    uTemperature: { value: DEFAULT_COLOR_GRADING.temperature },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uContrast;
+    uniform float uSaturation;
+    uniform float uTemperature;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 col = tex.rgb;
+
+      col.r *= 1.0 + uTemperature * 0.22;
+      col.b *= 1.0 - uTemperature * 0.22;
+
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(lum), col, uSaturation);
+
+      col = (col - 0.5) * uContrast + 0.5;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), tex.a);
+    }
+  `,
+};
 
 export function detectSoftwareWebGL(): boolean {
   try {
@@ -26,7 +78,9 @@ export class GameRenderer {
 
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private gradingPass: ShaderPass | null = null;
   private usePostProcessing = false;
+  private colorGrading: ColorGradingSettings = { ...DEFAULT_COLOR_GRADING };
 
   constructor(container: HTMLElement, width: number, height: number) {
     this.isSoftwareGl = detectSoftwareWebGL();
@@ -38,13 +92,31 @@ export class GameRenderer {
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = this.colorGrading.exposure;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     container.appendChild(this.renderer.domElement);
+  }
+
+  public getColorGrading(): ColorGradingSettings {
+    return { ...this.colorGrading };
+  }
+
+  public setColorGrading(partial: Partial<ColorGradingSettings>): void {
+    this.colorGrading = { ...this.colorGrading, ...partial };
+    this.renderer.toneMappingExposure = THREE.MathUtils.clamp(
+      this.colorGrading.exposure,
+      0.65,
+      1.35,
+    );
+    if (this.gradingPass) {
+      this.gradingPass.uniforms.uContrast.value = this.colorGrading.contrast;
+      this.gradingPass.uniforms.uSaturation.value = this.colorGrading.saturation;
+      this.gradingPass.uniforms.uTemperature.value = this.colorGrading.temperature;
+    }
   }
 
   public configurePostProcessing(
@@ -65,7 +137,6 @@ export class GameRenderer {
     if (!this.composer) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(scene, camera));
-      // High threshold (1.45) ensures only bright emissive headlights/taillights/lamps bloom — never sunlit asphalt or paint
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.floor(width * 0.5), Math.floor(height * 0.5)),
         0.18,
@@ -74,6 +145,9 @@ export class GameRenderer {
       );
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
+      this.gradingPass = new ShaderPass(ColorGradingShader);
+      this.composer.addPass(this.gradingPass);
+      this.setColorGrading(this.colorGrading);
     }
 
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

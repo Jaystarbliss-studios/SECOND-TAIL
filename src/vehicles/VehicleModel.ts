@@ -2,24 +2,22 @@ import * as THREE from 'three';
 import type { VehicleSpec } from '../config/VehicleConfig';
 import type { ProceduralTextureSet } from '../materials/ProceduralTextures';
 import { WheelSystem } from './WheelSystem';
-import type { LoadedVehicleRig } from '../assets/AssetLoader';
+import { disposeObjectSubtree, type LoadedVehicleRig } from '../assets/AssetLoader';
+import type { VehicleRigMode } from '../assets/glbInspector';
 
 export interface VehicleVisualRig {
   root: THREE.Group; // world position + yaw
   chassisPivot: THREE.Group; // suspension pitch + roll
   wheelSystem: WheelSystem;
+  rigMode: VehicleRigMode;
   steeringWheelPivot: THREE.Object3D | null;
   taillightMaterial: THREE.MeshStandardMaterial | null;
   headlightBeamGroup: THREE.Group | null;
   cockpitAnchor: THREE.Vector3;
   bonnetAnchor: THREE.Vector3;
+  dispose: () => void;
 }
 
-/**
- * Builds a multi-part (12+ components) procedural GT Supercar with clearcoat paint,
- * tinted glass canopy, interior cockpit & steering wheel, aero splitter & rear wing,
- * LED headlights/taillights, and grounded contact shadow — or wraps a loaded GLB rig.
- */
 export function buildVehicleVisual(
   spec: VehicleSpec,
   textures: ProceduralTextureSet,
@@ -33,9 +31,11 @@ export function buildVehicleVisual(
   chassisPivot.name = 'ChassisPivot';
   root.add(chassisPivot);
 
-  // Soft radial contact shadow plane grounded just above road surface
+  const shadowW = externalRig ? Math.max(externalRig.widthMeters * 1.24, 1.8) : spec.chassisWidth * 1.32;
+  const shadowL = externalRig ? Math.max(externalRig.lengthMeters * 1.16, 4.2) : spec.chassisLength * 1.24;
+
   const shadowPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(spec.chassisWidth * 1.32, spec.chassisLength * 1.24),
+    new THREE.PlaneGeometry(shadowW, shadowL),
     new THREE.MeshBasicMaterial({
       map: textures.contactShadowMap,
       transparent: true,
@@ -52,18 +52,45 @@ export function buildVehicleVisual(
 
   const wheelSystem = new WheelSystem(spec);
 
+  const beamGeo = new THREE.ConeGeometry(1.75, 14, 16, 1, true);
+  beamGeo.translate(0, -7, 0);
+  beamGeo.rotateX(-Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xcbe7ff,
+    transparent: true,
+    opacity: 0.045,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+
   if (externalRig) {
     chassisPivot.add(externalRig.root);
-    wheelSystem.bindExternalWheels(externalRig.wheels);
+    const bound = wheelSystem.bindExternalWheels(externalRig.wheels);
+    const rigMode: VehicleRigMode = bound ? externalRig.rigMode : 'static-shell';
+
+    const headlightBeamGroup = new THREE.Group();
+    const beamZ = externalRig.lengthMeters * 0.48;
+    const beamX = externalRig.widthMeters * 0.32;
+    const beamL = new THREE.Mesh(beamGeo, beamMat);
+    beamL.position.set(beamX, 0.52, beamZ);
+    const beamR = new THREE.Mesh(beamGeo, beamMat);
+    beamR.position.set(-beamX, 0.52, beamZ);
+    headlightBeamGroup.add(beamL, beamR);
+    headlightBeamGroup.visible = false;
+    chassisPivot.add(headlightBeamGroup);
+
     return {
       root,
       chassisPivot,
       wheelSystem,
+      rigMode,
       steeringWheelPivot: externalRig.steeringWheel,
       taillightMaterial: null,
-      headlightBeamGroup: null,
-      cockpitAnchor: new THREE.Vector3(0.36, 1.04, 0.14),
-      bonnetAnchor: new THREE.Vector3(0, 0.96, 0.85),
+      headlightBeamGroup,
+      cockpitAnchor: new THREE.Vector3(0.32, 1.08, 0.14),
+      bonnetAnchor: new THREE.Vector3(0, 1.02, externalRig.lengthMeters * 0.2),
+      dispose: () => disposeObjectSubtree(root),
     };
   }
 
@@ -122,19 +149,17 @@ export function buildVehicleVisual(
     roughness: 0.12,
   });
 
-  // --- 1. Primary Silhouette: Sculpted GT Body Profile (ExtrudeGeometry) ---
-  // Draw side profile in X-Y (where X maps to Z-forward after rotation, Y maps to Y-up)
   const bodyShape = new THREE.Shape();
-  bodyShape.moveTo(-2.12, 0.22); // Rear bumper bottom
-  bodyShape.lineTo(2.14, 0.20); // Front splitter edge
-  bodyShape.lineTo(2.22, 0.36); // Nose tip
-  bodyShape.quadraticCurveTo(2.02, 0.66, 1.35, 0.74); // Low sloped hood
-  bodyShape.lineTo(0.84, 0.79); // Cowl base
-  bodyShape.lineTo(0.55, 0.72); // Open cockpit cowl step (keeps windshield sightline clear!)
-  bodyShape.lineTo(-0.78, 0.72); // Cabin floor/beltline
-  bodyShape.lineTo(-1.12, 0.92); // Rear buttress rise
-  bodyShape.quadraticCurveTo(-1.56, 0.90, -2.06, 0.84); // Fastback decklid
-  bodyShape.lineTo(-2.18, 0.56); // Rear fascia
+  bodyShape.moveTo(-2.12, 0.22);
+  bodyShape.lineTo(2.14, 0.20);
+  bodyShape.lineTo(2.22, 0.36);
+  bodyShape.quadraticCurveTo(2.02, 0.66, 1.35, 0.74);
+  bodyShape.lineTo(0.84, 0.79);
+  bodyShape.lineTo(0.55, 0.72);
+  bodyShape.lineTo(-0.78, 0.72);
+  bodyShape.lineTo(-1.12, 0.92);
+  bodyShape.quadraticCurveTo(-1.56, 0.90, -2.06, 0.84);
+  bodyShape.lineTo(-2.18, 0.56);
   bodyShape.lineTo(-2.12, 0.22);
 
   const bodyWidth = 1.62;
@@ -146,7 +171,6 @@ export function buildVehicleVisual(
     bevelSize: 0.06,
     bevelSegments: 3,
   });
-  // Center along Z of extrude, then rotate -90° around Y so shape +X -> world +Z
   bodyGeo.translate(0, 0, -bodyWidth * 0.5);
   bodyGeo.rotateY(-Math.PI / 2);
   bodyGeo.computeVertexNormals();
@@ -156,7 +180,6 @@ export function buildVehicleVisual(
   mainBody.receiveShadow = true;
   chassisPivot.add(mainBody);
 
-  // --- 2. Wide Muscular Fender Haunches (Front & Rear Left/Right) ---
   const archGeo = new THREE.BoxGeometry(0.22, 0.42, 1.15);
   const archPositions: [number, number, number][] = [
     [0.86, 0.49, 1.34],
@@ -171,7 +194,6 @@ export function buildVehicleVisual(
     chassisPivot.add(arch);
   }
 
-  // --- 3. Glass Greenhouse Canopy & Roof ---
   const cabinShape = new THREE.Shape();
   cabinShape.moveTo(0.84, 0.78);
   cabinShape.lineTo(0.24, 1.19);
@@ -193,13 +215,11 @@ export function buildVehicleVisual(
   cabinGlass.renderOrder = 4;
   chassisPivot.add(cabinGlass);
 
-  // Painted roof cap over glass canopy
   const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.05, 0.84), paintMat);
   roofCap.position.set(0, 1.22, -0.15);
   roofCap.castShadow = true;
   chassisPivot.add(roofCap);
 
-  // Twin slim angled A-pillars for authentic coupe windshield framing
   const aPillarGeo = new THREE.BoxGeometry(0.036, 0.036, 0.72);
   const apL = new THREE.Mesh(aPillarGeo, darkTrimMat);
   apL.position.set(0.72, 1.00, 0.54);
@@ -211,13 +231,11 @@ export function buildVehicleVisual(
   apR.rotation.y = -0.05;
   chassisPivot.add(apL, apR);
 
-  // --- 4. Interior Cockpit (Visible through glass & in Cockpit Cam!) ---
   const interiorGroup = new THREE.Group();
   const dash = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.13, 0.32), carbonMat);
   dash.position.set(0, 0.71, 0.58);
   interiorGroup.add(dash);
 
-  // Illuminated digital instrument screen behind steering wheel
   const clusterScreen = new THREE.Mesh(
     new THREE.PlaneGeometry(0.24, 0.08),
     new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }),
@@ -226,7 +244,6 @@ export function buildVehicleVisual(
   clusterScreen.rotation.y = Math.PI;
   interiorGroup.add(clusterScreen);
 
-  // Sport Steering Wheel (animates with steer input!)
   const steeringWheelPivot = new THREE.Group();
   steeringWheelPivot.position.set(0.34, 0.86, 0.30);
   steeringWheelPivot.rotation.x = -0.24;
@@ -243,7 +260,6 @@ export function buildVehicleVisual(
   steeringWheelPivot.add(wheelRim, wheelCenter, wheelMarker);
   interiorGroup.add(steeringWheelPivot);
 
-  // Twin sport seats
   const seatGeo = new THREE.BoxGeometry(0.42, 0.48, 0.44);
   const seatL = new THREE.Mesh(seatGeo, darkTrimMat);
   seatL.position.set(0.36, 0.62, -0.32);
@@ -252,7 +268,6 @@ export function buildVehicleVisual(
   interiorGroup.add(seatL, seatR);
   chassisPivot.add(interiorGroup);
 
-  // --- 5. Carbon Front Splitter, Grille & Side Skirts ---
   const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.055, 0.46), carbonMat);
   splitter.position.set(0, 0.17, 2.12);
   splitter.castShadow = true;
@@ -269,7 +284,6 @@ export function buildVehicleVisual(
   skirtR.position.set(-0.92, 0.18, 0);
   chassisPivot.add(skirtL, skirtR);
 
-  // --- 6. Rear Diffuser, Exhausts & GT Swan-Neck Wing ---
   const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.14, 0.32), carbonMat);
   diffuser.position.set(0, 0.22, -2.14);
   chassisPivot.add(diffuser);
@@ -282,7 +296,6 @@ export function buildVehicleVisual(
     chassisPivot.add(tip);
   }
 
-  // GT Wing blade + endplates + uprights
   const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.045, 0.30), carbonMat);
   wingBlade.position.set(0, 1.13, -2.02);
   wingBlade.rotation.x = 0.09;
@@ -303,7 +316,6 @@ export function buildVehicleVisual(
   upR.position.set(-0.46, 0.96, -1.98);
   chassisPivot.add(upL, upR);
 
-  // --- 7. Side Mirrors ---
   const mirrorGeo = new THREE.BoxGeometry(0.18, 0.09, 0.14);
   const mirL = new THREE.Mesh(mirrorGeo, paintMat);
   mirL.position.set(0.98, 0.88, 0.48);
@@ -311,7 +323,6 @@ export function buildVehicleVisual(
   mirR.position.set(-0.98, 0.88, 0.48);
   chassisPivot.add(mirL, mirR);
 
-  // --- 8. LED Headlights, Light Cones & Full-Width Taillight Bar ---
   const hlGeo = new THREE.BoxGeometry(0.34, 0.08, 0.14);
   const hlL = new THREE.Mesh(hlGeo, headlightMat);
   hlL.position.set(0.68, 0.50, 2.15);
@@ -321,24 +332,11 @@ export function buildVehicleVisual(
   hlR.rotation.y = -0.24;
   chassisPivot.add(hlL, hlR);
 
-  // Full-width LED taillight strip (matches Saleen/Aston Martin reference!)
   const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.075, 0.08), taillightMaterial);
   tailBar.position.set(0, 0.69, -2.20);
   chassisPivot.add(tailBar);
 
-  // Volumetric-style additive headlight beams (toggled visible in Night Rain / Sunset)
   const headlightBeamGroup = new THREE.Group();
-  const beamGeo = new THREE.ConeGeometry(1.75, 14, 16, 1, true);
-  beamGeo.translate(0, -7, 0);
-  beamGeo.rotateX(-Math.PI / 2);
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xcbe7ff,
-    transparent: true,
-    opacity: 0.045,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-  });
   const beamL = new THREE.Mesh(beamGeo, beamMat);
   beamL.position.set(0.65, 0.48, 2.24);
   const beamR = new THREE.Mesh(beamGeo, beamMat);
@@ -347,17 +345,18 @@ export function buildVehicleVisual(
   headlightBeamGroup.visible = false;
   chassisPivot.add(headlightBeamGroup);
 
-  // --- 9. 4-Corner Wheel System ---
   wheelSystem.createProceduralWheels(root);
 
   return {
     root,
     chassisPivot,
     wheelSystem,
+    rigMode: 'procedural-rig',
     steeringWheelPivot,
     taillightMaterial,
     headlightBeamGroup,
     cockpitAnchor: new THREE.Vector3(0.34, 1.11, 0.12),
     bonnetAnchor: new THREE.Vector3(0, 0.94, 0.95),
+    dispose: () => disposeObjectSubtree(root),
   };
 }

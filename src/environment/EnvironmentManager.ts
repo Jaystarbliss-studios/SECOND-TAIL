@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { WeatherPreset } from '../config/GameConfig';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import type { GraphicsQuality, WeatherPreset } from '../config/GameConfig';
+import type { AssetLoader, LoadedPBRMaterialSet } from '../assets/AssetLoader';
 import type { ProceduralTextureSet } from '../materials/ProceduralTextures';
 import type { TrackSpline } from '../racing/TrackSpline';
 
@@ -11,13 +13,25 @@ export class EnvironmentManager {
   public readonly rimLight: THREE.DirectionalLight;
 
   private readonly scene: THREE.Scene;
+  private readonly renderer: THREE.WebGLRenderer;
   private readonly track: TrackSpline;
   private readonly asphaltMat: THREE.MeshStandardMaterial;
   private readonly textures: ProceduralTextureSet;
+  private readonly isSoftwareGl: boolean;
   private readonly floodLampsMat: THREE.MeshStandardMaterial;
   private readonly skyDomeMat: THREE.ShaderMaterial;
   private readonly disposables: Array<{ dispose: () => void }> = [];
+
   private envRT: THREE.WebGLRenderTarget | null = null;
+  private rockMaterial: THREE.MeshStandardMaterial | null = null;
+  private farTreesMeshGroup: THREE.Group | null = null;
+  private wetReflector: Reflector | null = null;
+  private wetReflectorFrameCount = 0;
+  private sunShaftGroup: THREE.Group | null = null;
+  private asphaltPBRRoughness: THREE.Texture | null = null;
+  private currentWeather: WeatherPreset = 'daylight';
+  private currentQuality: GraphicsQuality = 'high';
+  private activeHdriId: string | null = null;
 
   constructor(
     scene: THREE.Scene,
@@ -28,18 +42,18 @@ export class EnvironmentManager {
     isSoftwareGl: boolean,
   ) {
     this.scene = scene;
+    this.renderer = renderer;
     this.track = track;
     this.asphaltMat = asphaltMat;
     this.textures = textures;
+    this.isSoftwareGl = isSoftwareGl;
 
-    // 1. Studio PBR Environment Reflections via RoomEnvironment (mandatory on every device)
     const pmrem = new THREE.PMREMGenerator(renderer);
     this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = this.envRT.texture;
     scene.environmentIntensity = 0.55;
     pmrem.dispose();
 
-    // 2. Gradient Sky Dome matched to Horizon Fog
     const skyGeo = new THREE.SphereGeometry(560, 24, 16);
     this.skyDomeMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -71,7 +85,6 @@ export class EnvironmentManager {
     this.group.add(skyMesh);
     this.disposables.push(skyGeo, this.skyDomeMat);
 
-    // 3. 3-Point Warm/Cool Lighting Rig (only 1 shadow caster)
     this.hemiLight = new THREE.HemisphereLight(0x9ec5f8, 0x3b4832, 0.78);
     this.group.add(this.hemiLight);
 
@@ -97,7 +110,6 @@ export class EnvironmentManager {
     this.rimLight.position.set(-120, 65, -130);
     this.group.add(this.rimLight);
 
-    // 4. Instanced Roadside Foliage, Boulders & Floodlights
     this.floodLampsMat = new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
       emissive: 0xfef3c7,
@@ -107,37 +119,190 @@ export class EnvironmentManager {
     this.disposables.push(this.floodLampsMat);
 
     this.populateInstancedScenery();
+    this.buildWetStraightReflector();
+    this.buildAtmosphericSunShafts();
     scene.add(this.group);
     this.applyWeather('daylight');
   }
 
+  public async applyHDRI(
+    hdriId: string,
+    url: string,
+    assetLoader: AssetLoader,
+  ): Promise<boolean> {
+    try {
+      const nextEnvRT = await assetLoader.loadHDRIEnvironment(url, this.renderer);
+      const oldRT = this.envRT;
+      this.envRT = nextEnvRT;
+      this.scene.environment = nextEnvRT.texture;
+      this.activeHdriId = hdriId;
+      oldRT?.dispose();
+      return true;
+    } catch (err) {
+      console.warn(`[EnvironmentManager] Retaining fallback IBL (${hdriId}):`, err);
+      return false;
+    }
+  }
+
+  public resetToRoomEnvironment(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const nextEnvRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    pmrem.dispose();
+    const oldRT = this.envRT;
+    this.envRT = nextEnvRT;
+    this.scene.environment = nextEnvRT.texture;
+    this.activeHdriId = null;
+    oldRT?.dispose();
+  }
+
+  public getActiveHdriId(): string | null {
+    return this.activeHdriId;
+  }
+
+  public applyRockPBR(pbr: LoadedPBRMaterialSet | null): void {
+    if (!this.rockMaterial) return;
+    if (!pbr) {
+      this.rockMaterial.color.setHex(0x6b7280);
+      this.rockMaterial.map = null;
+      this.rockMaterial.normalMap = null;
+      this.rockMaterial.roughnessMap = null;
+    } else {
+      this.rockMaterial.color.setHex(0xd4d4d8);
+      this.rockMaterial.map = pbr.map;
+      this.rockMaterial.normalMap = pbr.normalMap;
+      this.rockMaterial.roughnessMap = pbr.roughnessMap;
+    }
+    this.rockMaterial.needsUpdate = true;
+  }
+
+  public setAsphaltPBRRoughness(roughnessMap: THREE.Texture | null): void {
+    this.asphaltPBRRoughness = roughnessMap;
+    this.applyWeather(this.currentWeather);
+  }
+
+  public setQuality(quality: GraphicsQuality): void {
+    this.currentQuality = quality;
+    if (this.farTreesMeshGroup) {
+      this.farTreesMeshGroup.visible = quality === 'high';
+    }
+    this.updateReflectorVisibility();
+    this.updateSunShaftVisibility();
+  }
+
+  private buildWetStraightReflector(): void {
+    if (this.isSoftwareGl) return;
+
+    const sfSample = this.track.getSampleAt(this.track.startT);
+    const sfYaw = Math.atan2(sfSample.tangent.x, sfSample.tangent.z);
+
+    const reflectorGeo = new THREE.PlaneGeometry(15.2, 54);
+    const reflector = new Reflector(reflectorGeo, {
+      clipBias: 0.005,
+      textureWidth: 512,
+      textureHeight: 512,
+      color: 0x384354,
+    });
+    reflector.rotation.order = 'YXZ';
+    reflector.rotation.y = sfYaw;
+    reflector.rotation.x = -Math.PI / 2;
+    reflector.position.set(
+      sfSample.position.x - sfSample.tangent.x * 18,
+      sfSample.position.y + 0.084,
+      sfSample.position.z - sfSample.tangent.z * 18,
+    );
+
+    const origBeforeRender = reflector.onBeforeRender.bind(reflector);
+    reflector.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+      this.wetReflectorFrameCount = (this.wetReflectorFrameCount + 1) % 3;
+      if (this.wetReflectorFrameCount !== 0) return;
+      origBeforeRender(renderer, scene, camera, geometry, material, group);
+    };
+
+    reflector.visible = false;
+    this.wetReflector = reflector;
+    this.group.add(reflector);
+    this.disposables.push(reflectorGeo, reflector);
+  }
+
+  private buildAtmosphericSunShafts(): void {
+    const shaftGroup = new THREE.Group();
+    shaftGroup.name = 'VolumetricSunShafts';
+
+    const shaftGeo = new THREE.ConeGeometry(28, 120, 12, 1, true);
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: 0xfdba74,
+      transparent: true,
+      opacity: 0.045,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.disposables.push(shaftGeo, shaftMat);
+
+    const offsets: Array<[number, number, number, number]> = [
+      [-95, 44, 65, 0.34],
+      [-55, 48, 115, 0.28],
+      [-125, 42, -15, 0.38],
+    ];
+    for (const [x, y, z, tilt] of offsets) {
+      const m = new THREE.Mesh(shaftGeo, shaftMat);
+      m.position.set(x, y, z);
+      m.rotation.z = -tilt;
+      m.rotation.x = 0.22;
+      shaftGroup.add(m);
+    }
+    shaftGroup.visible = false;
+    this.sunShaftGroup = shaftGroup;
+    this.group.add(shaftGroup);
+  }
+
+  private updateReflectorVisibility(): void {
+    if (!this.wetReflector) return;
+    this.wetReflector.visible =
+      !this.isSoftwareGl &&
+      this.currentQuality === 'high' &&
+      this.currentWeather === 'night_wet';
+  }
+
+  private updateSunShaftVisibility(): void {
+    if (!this.sunShaftGroup) return;
+    this.sunShaftGroup.visible =
+      !this.isSoftwareGl &&
+      this.currentQuality === 'high' &&
+      this.currentWeather === 'sunset';
+  }
+
   private populateInstancedScenery(): void {
-    // Deterministic pseudo-random generator
     let seed = 4219;
     const rand = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
 
-    const treePositions: Array<{ x: number; y: number; z: number; scale: number; tint: number }> = [];
+    const nearTrees: Array<{ x: number; y: number; z: number; scale: number; tint: number }> = [];
+    const farTrees: Array<{ x: number; y: number; z: number; scale: number; tint: number }> = [];
     const rockPositions: Array<{ x: number; y: number; z: number; scale: number; ry: number }> = [];
 
-    // Sample candidate points around the circuit corridor
     for (let i = 0; i < 420; i++) {
       const rx = (rand() - 0.5) * 560 + 60;
       const rz = (rand() - 0.5) * 560 + 15;
       const proj = this.track.projectPosition(rx, rz);
-      if (proj.distanceFromCenter < 16.5) continue; // Keep clear of track & barriers
+      if (proj.distanceFromCenter < 16.5) continue;
 
       const y = this.track.getTerrainHeightAt(rx, rz);
       if (rand() < 0.78) {
-        treePositions.push({
+        const entry = {
           x: rx,
           y,
           z: rz,
           scale: 0.75 + rand() * 0.7,
           tint: 0.8 + rand() * 0.35,
-        });
+        };
+        if (proj.distanceFromCenter < 75) {
+          nearTrees.push(entry);
+        } else {
+          farTrees.push(entry);
+        }
       } else {
         rockPositions.push({
           x: rx,
@@ -149,25 +314,23 @@ export class EnvironmentManager {
       }
     }
 
-    // Instanced Trees (Trunk + 2-tier Pine Canopy)
-    if (treePositions.length > 0) {
-      const count = treePositions.length;
-      const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 2.8, 7);
-      trunkGeo.translate(0, 1.4, 0);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.9 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.9 });
+    const foliageMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      metalness: 0.02,
+    });
+    this.disposables.push(trunkMat, foliageMat);
 
-      const cone1Geo = new THREE.ConeGeometry(2.1, 4.8, 7);
-      cone1Geo.translate(0, 4.2, 0);
-      const cone2Geo = new THREE.ConeGeometry(1.5, 4.0, 7);
-      cone2Geo.translate(0, 6.8, 0);
-
-      const foliageMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.85,
-        metalness: 0.02,
-      });
-
-      this.disposables.push(trunkGeo, trunkMat, cone1Geo, cone2Geo, foliageMat);
+    const buildTreeTier = (
+      items: typeof nearTrees,
+      trunkGeo: THREE.BufferGeometry,
+      cone1Geo: THREE.BufferGeometry,
+      cone2Geo: THREE.BufferGeometry,
+    ): THREE.Group => {
+      const tierGroup = new THREE.Group();
+      const count = items.length;
+      if (count === 0) return tierGroup;
 
       const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
       const conesLower = new THREE.InstancedMesh(cone1Geo, foliageMat, count);
@@ -178,7 +341,7 @@ export class EnvironmentManager {
       const tintColor = new THREE.Color();
 
       for (let i = 0; i < count; i++) {
-        const t = treePositions[i];
+        const t = items[i];
         dummy.position.set(t.x, t.y - 0.1, t.z);
         dummy.rotation.set(0, (i * 1.13) % (Math.PI * 2), 0);
         dummy.scale.setScalar(t.scale);
@@ -203,20 +366,39 @@ export class EnvironmentManager {
       conesLower.computeBoundingSphere();
       conesUpper.computeBoundingSphere();
 
-      this.group.add(trunks, conesLower, conesUpper);
-    }
+      tierGroup.add(trunks, conesLower, conesUpper);
+      return tierGroup;
+    };
 
-    // Instanced Roadside Boulders
+    const nearTrunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 2.8, 7);
+    nearTrunkGeo.translate(0, 1.4, 0);
+    const nearCone1 = new THREE.ConeGeometry(2.1, 4.8, 7);
+    nearCone1.translate(0, 4.2, 0);
+    const nearCone2 = new THREE.ConeGeometry(1.5, 4.0, 7);
+    nearCone2.translate(0, 6.8, 0);
+    this.disposables.push(nearTrunkGeo, nearCone1, nearCone2);
+    this.group.add(buildTreeTier(nearTrees, nearTrunkGeo, nearCone1, nearCone2));
+
+    const farTrunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 2.8, 5);
+    farTrunkGeo.translate(0, 1.4, 0);
+    const farCone1 = new THREE.ConeGeometry(2.1, 4.8, 5);
+    farCone1.translate(0, 4.2, 0);
+    const farCone2 = new THREE.ConeGeometry(1.5, 4.0, 5);
+    farCone2.translate(0, 6.8, 0);
+    this.disposables.push(farTrunkGeo, farCone1, farCone2);
+    this.farTreesMeshGroup = buildTreeTier(farTrees, farTrunkGeo, farCone1, farCone2);
+    this.group.add(this.farTreesMeshGroup);
+
     if (rockPositions.length > 0) {
       const rockGeo = new THREE.DodecahedronGeometry(1.1, 0);
-      const rockMat = new THREE.MeshStandardMaterial({
+      this.rockMaterial = new THREE.MeshStandardMaterial({
         color: 0x6b7280,
         roughness: 0.92,
         metalness: 0.05,
       });
-      this.disposables.push(rockGeo, rockMat);
+      this.disposables.push(rockGeo, this.rockMaterial);
 
-      const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockPositions.length);
+      const rocks = new THREE.InstancedMesh(rockGeo, this.rockMaterial, rockPositions.length);
       const dummy = new THREE.Object3D();
       for (let i = 0; i < rockPositions.length; i++) {
         const r = rockPositions[i];
@@ -231,7 +413,6 @@ export class EnvironmentManager {
       this.group.add(rocks);
     }
 
-    // Instanced Circuit Floodlight Poles every ~35m around track
     const poleIndices: number[] = [];
     for (let i = 0; i < this.track.samples.length; i += 14) {
       poleIndices.push(i);
@@ -263,7 +444,6 @@ export class EnvironmentManager {
       dummy.updateMatrix();
       poles.setMatrixAt(idx, dummy.matrix);
 
-      // Lamp head canted slightly toward track
       dummy.position.set(
         px - s.right.x * (side * 0.7),
         s.position.y + 8.15,
@@ -281,6 +461,7 @@ export class EnvironmentManager {
   }
 
   public applyWeather(preset: WeatherPreset): void {
+    this.currentWeather = preset;
     if (preset === 'daylight') {
       const horizon = new THREE.Color(0xc5ddf5);
       this.scene.background = horizon;
@@ -298,8 +479,8 @@ export class EnvironmentManager {
       this.rimLight.intensity = 0.34;
 
       this.floodLampsMat.emissiveIntensity = 0.08;
-      this.asphaltMat.roughnessMap = null;
-      this.asphaltMat.roughness = 0.85;
+      this.asphaltMat.roughnessMap = this.asphaltPBRRoughness;
+      this.asphaltMat.roughness = this.asphaltPBRRoughness ? 0.92 : 0.85;
       this.asphaltMat.metalness = 0.04;
       this.asphaltMat.needsUpdate = true;
     } else if (preset === 'sunset') {
@@ -320,12 +501,11 @@ export class EnvironmentManager {
       this.rimLight.intensity = 0.42;
 
       this.floodLampsMat.emissiveIntensity = 1.25;
-      this.asphaltMat.roughnessMap = null;
-      this.asphaltMat.roughness = 0.76;
+      this.asphaltMat.roughnessMap = this.asphaltPBRRoughness;
+      this.asphaltMat.roughness = this.asphaltPBRRoughness ? 0.84 : 0.76;
       this.asphaltMat.metalness = 0.08;
       this.asphaltMat.needsUpdate = true;
     } else {
-      // night_wet
       const horizon = new THREE.Color(0x0b1220);
       this.scene.background = horizon;
       this.scene.fog = new THREE.FogExp2(0x0d1526, 0.0034);
@@ -343,12 +523,14 @@ export class EnvironmentManager {
       this.rimLight.intensity = 0.35;
 
       this.floodLampsMat.emissiveIntensity = 1.85;
-      // Wet glossy puddle asphalt reflections!
       this.asphaltMat.roughnessMap = this.textures.asphaltWetRoughness;
       this.asphaltMat.roughness = 0.52;
       this.asphaltMat.metalness = 0.22;
       this.asphaltMat.needsUpdate = true;
     }
+
+    this.updateReflectorVisibility();
+    this.updateSunShaftVisibility();
   }
 
   public updateSunTarget(x: number, z: number): void {

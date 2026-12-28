@@ -8,6 +8,7 @@ export interface WheelNode {
   isFront: boolean;
   isLeft: boolean;
   basePos: THREE.Vector3;
+  suspensionScale: number;
 }
 
 export class WheelSystem {
@@ -24,7 +25,6 @@ export class WheelSystem {
     const r = this.spec.wheelRadius;
     const w = this.spec.wheelWidth;
 
-    // Shared geometries & materials for the 4 corners
     const tireGeo = this.createProfiledTireGeometry(r, w);
     const tireMat = new THREE.MeshStandardMaterial({
       color: 0x16181d,
@@ -66,7 +66,7 @@ export class WheelSystem {
     const hubCapGeo = new THREE.CylinderGeometry(r * 0.16, r * 0.16, w * 0.42, 12);
     hubCapGeo.rotateZ(Math.PI / 2);
 
-    const caliperGeo = new THREE.BoxGeometry(0.09, r * 0.42, r * 0.24);
+    const caliperGeo = new THREE.BoxGeometry(0.09, r * 0.42, 0.24);
 
     const corners: Array<{ x: number; z: number; isFront: boolean; isLeft: boolean; name: string }> = [
       { x: halfTrack, z: halfBase, isFront: true, isLeft: true, name: 'Wheel_FL' },
@@ -91,7 +91,6 @@ export class WheelSystem {
       const rimBarrel = new THREE.Mesh(rimBarrelGeo, darkHubMat);
       spinPivot.add(rimBarrel);
 
-      // 5 twin-spoke alloy spokes facing outward
       const faceX = c.isLeft ? w * 0.26 : -w * 0.26;
       for (let s = 0; s < 5; s++) {
         const spoke = new THREE.Mesh(spokeGeo, rimMat);
@@ -108,7 +107,6 @@ export class WheelSystem {
       disc.position.x = c.isLeft ? -w * 0.08 : w * 0.08;
       spinPivot.add(disc);
 
-      // Stationary brake caliper inside wheel barrel
       const caliperGroup = new THREE.Group();
       const caliper = new THREE.Mesh(caliperGeo, caliperMat);
       caliper.position.set(c.isLeft ? -w * 0.08 : w * 0.08, 0.04, -r * 0.34);
@@ -125,12 +123,14 @@ export class WheelSystem {
         isFront: c.isFront,
         isLeft: c.isLeft,
         basePos: new THREE.Vector3(c.x, r, c.z),
+        suspensionScale: 0.55,
       });
     }
   }
 
   /**
-   * Wraps external GLB wheel nodes into steer/spin pivots so loaded models animate identically.
+   * Wraps external GLB wheel nodes into steer/spin pivots only when all 4 corners are valid.
+   * Static shells intentionally bind zero wheels rather than faking wheel rotation.
    */
   public bindExternalWheels(
     nodes: {
@@ -139,8 +139,12 @@ export class WheelSystem {
       rl: THREE.Object3D | null;
       rr: THREE.Object3D | null;
     },
-  ): void {
-    const entries: Array<{ obj: THREE.Object3D | null; isFront: boolean; isLeft: boolean }> = [
+  ): boolean {
+    if (!nodes.fl || !nodes.fr || !nodes.rl || !nodes.rr) {
+      return false;
+    }
+
+    const entries: Array<{ obj: THREE.Object3D; isFront: boolean; isLeft: boolean }> = [
       { obj: nodes.fl, isFront: true, isLeft: true },
       { obj: nodes.fr, isFront: true, isLeft: false },
       { obj: nodes.rl, isFront: false, isLeft: true },
@@ -148,13 +152,21 @@ export class WheelSystem {
     ];
 
     for (const entry of entries) {
-      if (!entry.obj || !entry.obj.parent) continue;
       const parent = entry.obj.parent;
+      if (!parent) continue;
+
+      const worldScale = new THREE.Vector3(1, 1, 1);
+      parent.updateMatrixWorld(true);
+      parent.getWorldScale(worldScale);
+      const localSuspScale = 0.45 / Math.max(worldScale.y, 0.1);
+
       const steerPivot = new THREE.Group();
+      steerPivot.name = `${entry.obj.name}_SteerPivot`;
       steerPivot.position.copy(entry.obj.position);
       parent.add(steerPivot);
 
       const spinPivot = new THREE.Group();
+      spinPivot.name = `${entry.obj.name}_SpinPivot`;
       entry.obj.position.set(0, 0, 0);
       spinPivot.add(entry.obj);
       steerPivot.add(spinPivot);
@@ -166,8 +178,11 @@ export class WheelSystem {
         isFront: entry.isFront,
         isLeft: entry.isLeft,
         basePos: steerPivot.position.clone(),
+        suspensionScale: localSuspScale,
       });
     }
+
+    return this.wheels.length === 4;
   }
 
   public update(
@@ -178,11 +193,10 @@ export class WheelSystem {
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
       const comp = suspensionCompression[i] ?? 0;
-      w.steerPivot.position.y = w.basePos.y + comp * 0.55;
+      w.steerPivot.position.y = w.basePos.y + comp * w.suspensionScale;
       if (w.isFront) {
         w.steerPivot.rotation.y = steerAngle;
       }
-      // Positive wheelSpinAngle rolls forward along +Z -> rotation around +X
       w.spinPivot.rotation.x = wheelSpinAngle;
     }
   }

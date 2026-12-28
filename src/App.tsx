@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SecondTailGame, type HudTelemetry, type TouchInputState } from './core/Game';
+import { DEFAULT_COLOR_GRADING, type ColorGradingSettings } from './core/Renderer';
 import type { GraphicsQuality, WeatherPreset } from './config/GameConfig';
+import type { TrackSurfaceTarget } from './environment/TrackBuilder';
 import { TitleScreen } from './ui/TitleScreen';
 import { HUD } from './ui/HUD';
 import { PauseMenu } from './ui/PauseMenu';
 import { FinishModal } from './ui/FinishModal';
+import { GarageModal } from './ui/GarageModal';
+import { AssetBrowserModal } from './ui/AssetBrowserModal';
 
 const INITIAL_HUD: HudTelemetry = {
   phase: 'title',
@@ -29,6 +33,18 @@ const INITIAL_HUD: HudTelemetry = {
   topSpeedKmh: 0,
   minimapRacers: [],
   minimapTrackPoints: [],
+  assets: {
+    playerVehicleId: 'realistic_modern_car',
+    playerVehicleLabel: 'Realistic Modern Car',
+    playerRigMode: 'island-4wheel-rig',
+    asphaltMaterialId: 'Asphalt033',
+    apronMaterialId: 'Gravel023',
+    terrainMaterialId: 'Grass001',
+    concreteMaterialId: 'Concrete049',
+    hdriId: 'industrial_sunset_puresky',
+  },
+  colorGrading: { ...DEFAULT_COLOR_GRADING },
+  loadingLabel: null,
 };
 
 export default function App() {
@@ -36,6 +52,8 @@ export default function App() {
   const gameRef = useRef<SecondTailGame | null>(null);
   const [hud, setHud] = useState<HudTelemetry>(INITIAL_HUD);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [garageOpen, setGarageOpen] = useState(false);
+  const [assetsOpen, setAssetsOpen] = useState(false);
 
   useEffect(() => {
     const mount = canvasMountRef.current;
@@ -60,7 +78,26 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    gameRef.current?.setModalOpen(garageOpen || assetsOpen);
+  }, [garageOpen, assetsOpen]);
+
+  useEffect(() => {
+    if (!garageOpen && !assetsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        setGarageOpen(false);
+        setAssetsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [garageOpen, assetsOpen]);
+
   const handleStartRace = useCallback(() => {
+    setGarageOpen(false);
+    setAssetsOpen(false);
     gameRef.current?.startRace();
   }, []);
 
@@ -73,6 +110,8 @@ export default function App() {
   }, []);
 
   const handleMainMenu = useCallback(() => {
+    setGarageOpen(false);
+    setAssetsOpen(false);
     gameRef.current?.returnToTitle();
   }, []);
 
@@ -117,9 +156,27 @@ export default function App() {
     }
   }, []);
 
+  const handleSelectVehicle = useCallback((id: string) => {
+    void gameRef.current?.selectPlayerVehicle(id);
+  }, []);
+
+  const handleApplySurface = useCallback(
+    (target: TrackSurfaceTarget, materialId: string | null) => {
+      void gameRef.current?.applySurfaceMaterial(target, materialId);
+    },
+    [],
+  );
+
+  const handleApplyHDRI = useCallback((hdriId: string | null) => {
+    void gameRef.current?.applyHDRI(hdriId);
+  }, []);
+
+  const handleChangeColorGrading = useCallback((partial: Partial<ColorGradingSettings>) => {
+    gameRef.current?.setColorGrading(partial);
+  }, []);
+
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-neutral-950">
-      {/* Isolated WebGL mount container — never re-rendered by HUD state */}
       <div
         ref={canvasMountRef}
         data-testid="game-canvas-container"
@@ -140,9 +197,20 @@ export default function App() {
           weather={hud.weather}
           quality={hud.quality}
           musicEnabled={hud.musicEnabled}
+          playerVehicleLabel={hud.assets.playerVehicleLabel}
+          playerRigMode={hud.assets.playerRigMode}
+          loadingLabel={hud.loadingLabel}
           onSelectWeather={handleSelectWeather}
           onSelectQuality={handleSelectQuality}
           onToggleMusic={handleToggleMusic}
+          onOpenGarage={() => {
+            setAssetsOpen(false);
+            setGarageOpen(true);
+          }}
+          onOpenAssetBrowser={() => {
+            setGarageOpen(false);
+            setAssetsOpen(true);
+          }}
           onStartRace={handleStartRace}
         />
       )}
@@ -164,12 +232,15 @@ export default function App() {
           weather={hud.weather}
           quality={hud.quality}
           musicEnabled={hud.musicEnabled}
+          colorGrading={hud.colorGrading}
           onResume={handleTogglePause}
           onRestart={handleRestartRace}
           onMainMenu={handleMainMenu}
           onSelectWeather={handleSelectWeather}
           onSelectQuality={handleSelectQuality}
           onToggleMusic={handleToggleMusic}
+          onChangeColorGrading={handleChangeColorGrading}
+          onOpenAssetBrowser={() => setAssetsOpen(true)}
         />
       )}
 
@@ -182,6 +253,28 @@ export default function App() {
           standings={hud.standings}
           onPlayAgain={handleRestartRace}
           onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {!webglError && garageOpen && (
+        <GarageModal
+          activeVehicleId={hud.assets.playerVehicleId}
+          loadingLabel={hud.loadingLabel}
+          onSelectVehicle={handleSelectVehicle}
+          onClose={() => setGarageOpen(false)}
+        />
+      )}
+
+      {!webglError && assetsOpen && (
+        <AssetBrowserModal
+          activeAsphaltId={hud.assets.asphaltMaterialId}
+          activeApronId={hud.assets.apronMaterialId}
+          activeTerrainId={hud.assets.terrainMaterialId}
+          activeConcreteId={hud.assets.concreteMaterialId}
+          activeHdriId={hud.assets.hdriId}
+          onApplySurface={handleApplySurface}
+          onApplyHDRI={handleApplyHDRI}
+          onClose={() => setAssetsOpen(false)}
         />
       )}
     </main>

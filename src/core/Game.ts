@@ -8,9 +8,20 @@ import {
 } from '../config/GameConfig';
 import { AI_VEHICLE_SPECS, PLAYER_VEHICLE_SPEC } from '../config/VehicleConfig';
 import { AssetLoader } from '../assets/AssetLoader';
-import { ASSET_REGISTRY } from '../assets/AssetRegistry';
+import {
+  ASSET_REGISTRY,
+  findLocalPolyHavenHDRI,
+  getCatalogVehicleEntry,
+  type VehicleAssetEntry,
+} from '../assets/AssetRegistry';
+import type { VehicleRigMode } from '../assets/glbInspector';
+import { ALL_VEHICLE_CATALOG } from '../assets/vehicleCatalogData';
 import { createProceduralTextures, type ProceduralTextureSet } from '../materials/ProceduralTextures';
-import { buildCircuitTrack, type BuiltTrackAssets } from '../environment/TrackBuilder';
+import {
+  buildCircuitTrack,
+  type BuiltTrackAssets,
+  type TrackSurfaceTarget,
+} from '../environment/TrackBuilder';
 import { EnvironmentManager } from '../environment/EnvironmentManager';
 import { ParticleSystem } from '../environment/ParticleSystem';
 import { CameraSystem } from '../environment/CameraSystem';
@@ -23,8 +34,20 @@ import {
   type RacerProgress,
 } from '../racing/RaceLogic';
 import { VehicleController } from '../vehicles/VehicleController';
+import { buildVehicleVisual } from '../vehicles/VehicleModel';
 import { AudioEngine } from '../audio/AudioEngine';
-import { GameRenderer } from './Renderer';
+import { GameRenderer, type ColorGradingSettings } from './Renderer';
+
+export interface ActiveAssetSelections {
+  playerVehicleId: string;
+  playerVehicleLabel: string;
+  playerRigMode: VehicleRigMode;
+  asphaltMaterialId: string | null;
+  apronMaterialId: string | null;
+  terrainMaterialId: string | null;
+  concreteMaterialId: string | null;
+  hdriId: string | null;
+}
 
 export interface HudTelemetry {
   phase: GamePhase;
@@ -49,6 +72,9 @@ export interface HudTelemetry {
   topSpeedKmh: number;
   minimapRacers: Array<{ x: number; z: number; isPlayer: boolean; color: string }>;
   minimapTrackPoints: Array<{ x: number; z: number }>;
+  assets: ActiveAssetSelections;
+  colorGrading: ColorGradingSettings;
+  loadingLabel: string | null;
 }
 
 export interface TouchInputState {
@@ -91,6 +117,19 @@ export class SecondTailGame {
   private frameId = 0;
   private lastFrameTime = performance.now();
   private disposed = false;
+  private modalOpen = false;
+  private loadingLabel: string | null = null;
+  private playerSwapController: AbortController | null = null;
+  private activeAssets: ActiveAssetSelections = {
+    playerVehicleId: 'realistic_modern_car',
+    playerVehicleLabel: 'Realistic Modern Car',
+    playerRigMode: 'procedural-rig',
+    asphaltMaterialId: null,
+    apronMaterialId: null,
+    terrainMaterialId: null,
+    concreteMaterialId: null,
+    hdriId: null,
+  };
 
   private readonly keysPressed = new Set<string>();
   public readonly touchInput: TouchInputState = {
@@ -135,15 +174,22 @@ export class SecondTailGame {
     this.particles = new ParticleSystem(this.scene);
     this.cameraSys = new CameraSystem(width / height);
     this.audio = new AudioEngine();
-    this.assetLoader = new AssetLoader();
+    this.assetLoader = new AssetLoader(this.gameRenderer.getMaxAnisotropy());
+    this.assetLoader.setProgressListener((p) => {
+      if (this.disposed) return;
+      if (p.total > 0 && p.loaded < p.total) {
+        this.loadingLabel = `Loading assets (${p.loaded}/${p.total})`;
+      } else {
+        this.loadingLabel = null;
+      }
+      this.pushHudTelemetry(true);
+    });
 
-    // Cache downsampled track outline for minimap
     for (let i = 0; i < this.track.samples.length; i += 6) {
       const p = this.track.samples[i].position;
       this.minimapTrackPoints.push({ x: p.x, z: p.z });
     }
 
-    // Starting grid slots (AI ahead in slots 0..2, Player in P4 slot 3 for exciting overtakes!)
     this.gridSlots = [
       { backMeters: 9, lateral: -2.8 },
       { backMeters: 16, lateral: 2.8 },
@@ -154,7 +200,6 @@ export class SecondTailGame {
     const slotT = (backMeters: number) =>
       (this.track.startT - backMeters / this.track.totalLength + 1) % 1;
 
-    // Create 3 AI opponents
     AI_VEHICLE_SPECS.forEach((spec, idx) => {
       const s = this.gridSlots[idx];
       const t = slotT(s.backMeters);
@@ -175,7 +220,6 @@ export class SecondTailGame {
       );
     });
 
-    // Create Player GT car
     const playerSlot = this.gridSlots[3];
     this.player = new VehicleController(
       PLAYER_VEHICLE_SPEC,
@@ -189,8 +233,7 @@ export class SecondTailGame {
     this.scene.add(this.player.visual.root);
     this.allVehicles.push(this.player);
 
-    // Optional async GLB swaps if registered in AssetRegistry
-    void this.tryLoadRegisteredExternalModels();
+    void this.loadInitialLocalAssets();
 
     this.resetProgressTrackers();
     this.cameraSys.snapToVehicle(this.player);
@@ -220,24 +263,220 @@ export class SecondTailGame {
     this.scheduleNextFrame();
   }
 
-  private async tryLoadRegisteredExternalModels(): Promise<void> {
+  private async loadInitialLocalAssets(): Promise<void> {
+    this.loadingLabel = 'Loading verified circuit assets...';
+    this.pushHudTelemetry(true);
+
+    const tasks: Promise<void>[] = [];
+
     for (const veh of this.allVehicles) {
       const entry = ASSET_REGISTRY.vehicles[veh.spec.id];
       if (!entry || !entry.modelUrl) continue;
-      const loaded = await this.assetLoader.loadVehicleModel(entry);
-      if (loaded && !this.disposed) {
-        this.scene.remove(veh.visual.root);
-        // Re-bind loaded rig cleanly into VehicleController
-        const { buildVehicleVisual } = await import('../vehicles/VehicleModel');
-        veh.visual = buildVehicleVisual(
-          veh.spec,
-          this.textures,
-          this.gameRenderer.isSoftwareGl,
-          loaded,
-        );
-        this.scene.add(veh.visual.root);
-        veh.syncVisualTransform();
+      tasks.push(this.applyVehicleEntryToController(veh, entry));
+    }
+
+    if (ASSET_REGISTRY.environment.asphalt_pbr?.id) {
+      tasks.push(this.applySurfaceMaterial('asphalt', ASSET_REGISTRY.environment.asphalt_pbr.id));
+    }
+    if (ASSET_REGISTRY.environment.apron_pbr?.id) {
+      tasks.push(this.applySurfaceMaterial('apron', ASSET_REGISTRY.environment.apron_pbr.id));
+    }
+    if (ASSET_REGISTRY.environment.terrain_pbr?.id) {
+      tasks.push(this.applySurfaceMaterial('terrain', ASSET_REGISTRY.environment.terrain_pbr.id));
+    }
+    if (ASSET_REGISTRY.environment.concrete_pbr?.id) {
+      tasks.push(this.applySurfaceMaterial('concrete', ASSET_REGISTRY.environment.concrete_pbr.id));
+    }
+    if (ASSET_REGISTRY.environment.rock_pbr?.id) {
+      tasks.push(
+        this.assetLoader
+          .loadAmbientCGMaterial(ASSET_REGISTRY.environment.rock_pbr.id)
+          .then((pbr) => {
+            if (!this.disposed) this.env.applyRockPBR(pbr);
+          })
+          .catch((err) => {
+            console.warn('[Game] Rock PBR fallback retained:', err);
+          }),
+      );
+    }
+    if (ASSET_REGISTRY.environment.circuit_hdri?.id) {
+      tasks.push(this.applyHDRI(ASSET_REGISTRY.environment.circuit_hdri.id));
+    }
+
+    await Promise.allSettled(tasks);
+    if (!this.disposed) {
+      this.loadingLabel = null;
+      this.pushHudTelemetry(true);
+    }
+  }
+
+  private async applyVehicleEntryToController(
+    veh: VehicleController,
+    entry: VehicleAssetEntry,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!entry.modelUrl) {
+      const oldVisual = veh.visual;
+      this.scene.remove(oldVisual.root);
+      oldVisual.dispose();
+      veh.visual = buildVehicleVisual(
+        veh.spec,
+        this.textures,
+        this.gameRenderer.isSoftwareGl,
+        null,
+      );
+      this.scene.add(veh.visual.root);
+      veh.setNightMode(this.weather === 'night_wet' || this.weather === 'sunset');
+      veh.syncVisualTransform();
+      if (veh.isPlayer) {
+        this.activeAssets.playerVehicleId = entry.catalogId ?? entry.id;
+        this.activeAssets.playerVehicleLabel = entry.label;
+        this.activeAssets.playerRigMode = 'procedural-rig';
       }
+      return;
+    }
+
+    const loaded = await this.assetLoader.loadVehicleModel(
+      entry,
+      signal,
+      this.gameRenderer.isSoftwareGl,
+    );
+    if (this.disposed || signal?.aborted) {
+      loaded?.dispose();
+      return;
+    }
+    if (!loaded) return;
+
+    const oldVisual = veh.visual;
+    this.scene.remove(oldVisual.root);
+    oldVisual.dispose();
+
+    veh.visual = buildVehicleVisual(
+      veh.spec,
+      this.textures,
+      this.gameRenderer.isSoftwareGl,
+      loaded,
+    );
+    this.scene.add(veh.visual.root);
+    veh.setNightMode(this.weather === 'night_wet' || this.weather === 'sunset');
+    veh.syncVisualTransform();
+
+    if (veh.isPlayer) {
+      this.activeAssets.playerVehicleId = entry.catalogId ?? entry.id;
+      this.activeAssets.playerVehicleLabel = entry.label;
+      this.activeAssets.playerRigMode = loaded.rigMode;
+    }
+  }
+
+  public async selectPlayerVehicle(catalogId: string): Promise<void> {
+    if (this.disposed) return;
+
+    if (this.playerSwapController) {
+      this.playerSwapController.abort();
+      this.assetLoader.releaseAbortController(this.playerSwapController);
+    }
+
+    const ctrl = this.assetLoader.createAbortController();
+    this.playerSwapController = ctrl;
+
+    const record = ALL_VEHICLE_CATALOG.find((v) => v.id === catalogId) ?? ALL_VEHICLE_CATALOG[0];
+    const entry = getCatalogVehicleEntry(record.id);
+
+    this.loadingLabel = `Loading ${entry.label}...`;
+    this.pushHudTelemetry(true);
+
+    try {
+      await this.applyVehicleEntryToController(this.player, entry, ctrl.signal);
+    } finally {
+      this.assetLoader.releaseAbortController(ctrl);
+      if (this.playerSwapController === ctrl) {
+        this.playerSwapController = null;
+      }
+      if (!this.disposed) {
+        this.loadingLabel = null;
+        this.pushHudTelemetry(true);
+      }
+    }
+  }
+
+  public async applySurfaceMaterial(
+    target: TrackSurfaceTarget,
+    materialId: string | null,
+  ): Promise<void> {
+    if (this.disposed) return;
+    if (!materialId) {
+      this.trackAssets.applyPBRSurface(target, null);
+      if (target === 'asphalt') {
+        this.activeAssets.asphaltMaterialId = null;
+        this.env.setAsphaltPBRRoughness(null);
+      } else if (target === 'apron') {
+        this.activeAssets.apronMaterialId = null;
+      } else if (target === 'terrain') {
+        this.activeAssets.terrainMaterialId = null;
+      } else if (target === 'concrete') {
+        this.activeAssets.concreteMaterialId = null;
+      }
+      this.pushHudTelemetry(true);
+      return;
+    }
+
+    const repeatOverride: [number, number] | undefined =
+      target === 'asphalt' && materialId.startsWith('Road')
+        ? [1, 1]
+        : target === 'asphalt'
+          ? [2, 1]
+          : target === 'terrain'
+            ? [68, 68]
+            : undefined;
+
+    try {
+      const pbr = await this.assetLoader.loadAmbientCGMaterial(materialId, repeatOverride);
+      if (this.disposed) return;
+      this.trackAssets.applyPBRSurface(target, pbr);
+      if (target === 'asphalt') {
+        this.activeAssets.asphaltMaterialId = materialId;
+        this.env.setAsphaltPBRRoughness(pbr.roughnessMap);
+      } else if (target === 'apron') {
+        this.activeAssets.apronMaterialId = materialId;
+      } else if (target === 'terrain') {
+        this.activeAssets.terrainMaterialId = materialId;
+      } else if (target === 'concrete') {
+        this.activeAssets.concreteMaterialId = materialId;
+      }
+      this.pushHudTelemetry(true);
+    } catch (err) {
+      console.warn(`[Game] Falling back to procedural ${target} surface:`, err);
+    }
+  }
+
+  public async applyHDRI(hdriId: string | null): Promise<void> {
+    if (this.disposed) return;
+    if (!hdriId) {
+      this.env.resetToRoomEnvironment();
+      this.activeAssets.hdriId = null;
+      this.pushHudTelemetry(true);
+      return;
+    }
+
+    const entry = findLocalPolyHavenHDRI(hdriId);
+    if (!entry) return;
+
+    const ok = await this.env.applyHDRI(entry.id, entry.url, this.assetLoader);
+    if (ok && !this.disposed) {
+      this.activeAssets.hdriId = entry.id;
+      this.pushHudTelemetry(true);
+    }
+  }
+
+  public setColorGrading(partial: Partial<ColorGradingSettings>): void {
+    this.gameRenderer.setColorGrading(partial);
+    this.pushHudTelemetry(true);
+  }
+
+  public setModalOpen(open: boolean): void {
+    this.modalOpen = open;
+    if (open) {
+      this.keysPressed.clear();
     }
   }
 
@@ -327,6 +566,7 @@ export class SecondTailGame {
 
   public setQuality(q: GraphicsQuality): void {
     this.quality = q;
+    this.env.setQuality(q);
     const w = Math.max(this.container.clientWidth, 320);
     const h = Math.max(this.container.clientHeight, 240);
     this.gameRenderer.configurePostProcessing(
@@ -373,42 +613,41 @@ export class SecondTailGame {
   }
 
   private updateGantryLights(litCount: number): void {
-    this.trackAssets.gantryLights.forEach((mat, i) => {
-      mat.emissiveIntensity = i < litCount ? 3.5 : 0.12;
+    this.trackAssets.gantryLights.forEach((mat, idx) => {
+      const on = idx < litCount;
+      mat.emissive.setHex(litCount === 0 ? 0x10b981 : 0xef4444);
+      mat.emissiveIntensity = on ? 3.5 : litCount === 0 && this.phase === 'playing' ? 2.4 : 0.15;
     });
   }
 
-  private readPlayerInput() {
-    const throttle =
+  private readPlayerInput(): {
+    throttle: number;
+    brake: number;
+    steer: number;
+    handbrake: boolean;
+  } {
+    const up =
       this.keysPressed.has('KeyW') ||
       this.keysPressed.has('ArrowUp') ||
-      this.touchInput.throttle
-        ? 1
-        : 0;
-    const brake =
+      this.touchInput.throttle;
+    const down =
       this.keysPressed.has('KeyS') ||
       this.keysPressed.has('ArrowDown') ||
-      this.touchInput.brake
-        ? 1
-        : 0;
+      this.touchInput.brake;
     const left =
       this.keysPressed.has('KeyA') ||
       this.keysPressed.has('ArrowLeft') ||
-      this.touchInput.left
-        ? 1
-        : 0;
+      this.touchInput.left;
     const right =
       this.keysPressed.has('KeyD') ||
       this.keysPressed.has('ArrowRight') ||
-      this.touchInput.right
-        ? 1
-        : 0;
+      this.touchInput.right;
     const handbrake = this.keysPressed.has('Space') || this.touchInput.handbrake;
 
     return {
-      throttle,
-      brake,
-      steer: left - right, // +1 left, -1 right
+      throttle: up ? 1 : 0,
+      brake: down ? 1 : 0,
+      steer: (left ? 1 : 0) - (right ? 1 : 0),
       handbrake,
     };
   }
@@ -421,81 +660,90 @@ export class SecondTailGame {
       return;
     }
 
-    if (this.phase === 'paused') {
-      return;
-    }
-
-    if (this.phase === 'countdown') {
-      this.countdownTimer -= dt;
-      const ceilVal = Math.max(0, Math.ceil(this.countdownTimer));
-      if (ceilVal !== this.lastCountdownBeep && ceilVal >= 1 && ceilVal <= 3) {
-        this.lastCountdownBeep = ceilVal;
-        this.audio.playCountdownTone(false);
-        this.updateGantryLights(4 - ceilVal);
+    if (this.phase === 'paused' || this.phase === 'finished') {
+      if (this.phase === 'finished') {
+        this.cameraSys.updateTitleShowcase(this.player, dt);
       }
-
-      // Allow revving engine on grid during countdown
-      const pIn = this.readPlayerInput();
-      const targetRpm = 1100 + pIn.throttle * 5200;
-      this.player.state.rpm += (targetRpm - this.player.state.rpm) * (1 - Math.exp(-10 * dt));
-      this.audio.updateTelemetry(this.player.state.rpm, 0, true);
-
-      if (this.countdownTimer <= 0) {
-        this.countdownTimer = 0;
-        this.updateGantryLights(0);
-        this.audio.playCountdownTone(true);
-        this.lapFlashText = 'GO!';
-        this.lapFlashTimer = 1.1;
-        this.setPhase('playing');
-      }
-
-      this.cameraSys.updateGameplay(this.player, dt);
-      this.env.updateSunTarget(this.player.state.x, this.player.state.z);
       this.particles.update(dt, this.player.state.x, this.player.state.y, this.player.state.z);
       return;
     }
 
-    // Active Playing or Finished (AI coasts after player finishes)
     const isWet = this.weather === 'night_wet';
 
-    if (this.phase === 'playing') {
-      this.raceElapsedMs += dt * 1000;
+    if (this.phase === 'countdown') {
+      this.countdownTimer = Math.max(0, this.countdownTimer - dt);
+      const ceilVal = Math.ceil(this.countdownTimer);
+      if (ceilVal < this.lastCountdownBeep && ceilVal >= 0) {
+        this.lastCountdownBeep = ceilVal;
+        if (ceilVal > 0) {
+          this.audio.playCountdownTone(false);
+          this.updateGantryLights(Math.min(5, (4 - ceilVal) * 2));
+        } else {
+          this.audio.playCountdownTone(true);
+          this.updateGantryLights(0);
+        }
+        this.pushHudTelemetry(true);
+      }
+
+      if (this.countdownTimer <= 0) {
+        this.setPhase('playing');
+        this.lapFlashText = 'GO!';
+        this.lapFlashTimer = 1.1;
+        this.pushHudTelemetry(true);
+      }
+
+      const idleIn = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+      for (const v of this.allVehicles) {
+        v.step(idleIn, dt, isWet);
+      }
+      this.cameraSys.updateGameplay(this.player, dt);
+      this.particles.update(dt, this.player.state.x, this.player.state.y, this.player.state.z);
+      return;
     }
 
+    this.raceElapsedMs += dt * 1000;
     if (this.lapFlashTimer > 0) {
-      this.lapFlashTimer -= dt;
+      this.lapFlashTimer = Math.max(0, this.lapFlashTimer - dt);
       if (this.lapFlashTimer <= 0) {
         this.lapFlashText = null;
       }
     }
 
-    // Step Player
-    const playerInput =
-      this.phase === 'playing'
-        ? this.readPlayerInput()
-        : { throttle: 0.25, brake: 0, steer: 0, handbrake: false };
-    const pHit = this.player.step(playerInput, dt, isWet);
-    if (pHit.barrierImpactSpeed > 3.5 && this.phase === 'playing') {
-      this.cameraSys.addTrauma(Math.min(0.65, pHit.barrierImpactSpeed / 26));
-      this.audio.playImpact(Math.min(1, pHit.barrierImpactSpeed / 22));
-      this.particles.emitSparks(this.player.state.x, this.player.state.y, this.player.state.z, 7);
+    const playerIn = this.readPlayerInput();
+    const playerRes = this.player.step(playerIn, dt, isWet);
+
+    if (playerRes.barrierImpactSpeed > 4.5) {
+      const intensity = Math.min(1, playerRes.barrierImpactSpeed / 25);
+      this.cameraSys.addTrauma(0.38 * intensity);
+      this.audio.playImpact(intensity);
+      this.particles.emitSparks(
+        this.player.state.x,
+        this.player.state.y + 0.35,
+        this.player.state.z,
+        6,
+      );
     }
 
-    // Tire drift smoke from rear wheels
-    if (this.player.state.isDrifting && this.player.state.speedKmh > 25) {
-      const sinY = Math.sin(this.player.state.yaw);
-      const cosY = Math.cos(this.player.state.yaw);
-      const rx = this.player.state.x - sinY * 1.35;
-      const rz = this.player.state.z - cosY * 1.35;
-      this.particles.emitTireSmoke(rx + cosY * 0.85, this.player.state.y, rz - sinY * 0.85, this.player.state.driftIntensity);
-      this.particles.emitTireSmoke(rx - cosY * 0.85, this.player.state.y, rz + sinY * 0.85, this.player.state.driftIntensity);
+    if (
+      (this.player.state.isDrifting || isWet) &&
+      this.player.state.speedKmh > 40 &&
+      Math.random() < 0.6
+    ) {
+      this.particles.emitTireSmoke(
+        this.player.state.x,
+        this.player.state.y,
+        this.player.state.z,
+        this.player.state.yaw,
+      );
     }
 
-    // Step AI Opponents with competitive pack pacing
-    const playerProgressScore = this.progressMap.get(this.player.spec.id)?.totalProgressScore ?? 0;
+    const playerProg = this.progressMap.get(this.player.spec.id);
+    const playerProgressScore = playerProg?.totalProgressScore ?? 0;
+
     for (let i = 0; i < this.opponents.length; i++) {
       const aiVeh = this.opponents[i];
-      const aiProgressScore = this.progressMap.get(aiVeh.spec.id)?.totalProgressScore ?? 0;
+      const aiProg = this.progressMap.get(aiVeh.spec.id);
+      const aiProgressScore = aiProg?.totalProgressScore ?? 0;
       const aiIn = this.aiControllers[i].computeInput(
         aiVeh,
         this.allVehicles,
@@ -505,10 +753,8 @@ export class SecondTailGame {
       aiVeh.step(aiIn, dt, isWet);
     }
 
-    // Resolve car-to-car collisions
     this.resolveVehicleCollisions();
 
-    // Update Race Progress, Checkpoints & Laps
     if (this.phase === 'playing') {
       for (const veh of this.allVehicles) {
         const racer = this.progressMap.get(veh.spec.id);
@@ -622,6 +868,9 @@ export class SecondTailGame {
         color: `#${v.spec.paintHex.toString(16).padStart(6, '0')}`,
       })),
       minimapTrackPoints: this.minimapTrackPoints,
+      assets: { ...this.activeAssets },
+      colorGrading: this.gameRenderer.getColorGrading(),
+      loadingLabel: this.loadingLabel,
     });
   }
 
@@ -632,7 +881,6 @@ export class SecondTailGame {
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
 
-    // On software WebGL (~7-10fps), advance in small fixed substeps up to 0.16s so real-time speed & countdown stay accurate
     let remaining = Math.min(Math.max(rawDt, 0.001), this.gameRenderer.isSoftwareGl ? 0.16 : GAME_CONFIG.maxDeltaTime);
     while (remaining > 0.0005) {
       const stepDt = Math.min(remaining, 0.033);
@@ -678,6 +926,15 @@ export class SecondTailGame {
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     if (e.repeat) return;
+
+    const target = e.target as HTMLElement | null;
+    const isTyping =
+      target !== null &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+
+    if (isTyping || this.modalOpen) {
+      return;
+    }
 
     if (this.phase === 'title') {
       if (e.code === 'Enter' || e.code === 'Space') {
@@ -751,6 +1008,9 @@ export class SecondTailGame {
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     window.removeEventListener('resize', this.handleResize);
 
+    for (const v of this.allVehicles) {
+      v.visual.dispose();
+    }
     this.audio.dispose();
     this.particles.dispose();
     this.env.dispose();

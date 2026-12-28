@@ -4,29 +4,45 @@ import {
   type GraphicsQuality,
   type WeatherPreset,
 } from '../config/GameConfig';
+import type { VehicleRigMode } from '../assets/glbInspector';
 
 interface TitleScreenProps {
   weather: WeatherPreset;
   quality: GraphicsQuality;
   musicEnabled: boolean;
+  playerVehicleLabel: string;
+  playerRigMode: VehicleRigMode;
+  loadingLabel: string | null;
   onSelectWeather: (w: WeatherPreset) => void;
   onSelectQuality: (q: GraphicsQuality) => void;
   onToggleMusic: (enabled: boolean) => void;
+  onOpenGarage: () => void;
+  onOpenAssetBrowser: () => void;
   onStartRace: () => void;
+}
+
+function formatRigTag(rig: VehicleRigMode): string {
+  if (rig === 'island-4wheel-rig') return '4-Wheel Rig';
+  if (rig === 'procedural-rig') return 'Procedural Rig';
+  return 'Static Shell';
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   weather,
   quality,
   musicEnabled,
+  playerVehicleLabel,
+  playerRigMode,
+  loadingLabel,
   onSelectWeather,
   onSelectQuality,
   onToggleMusic,
+  onOpenGarage,
+  onOpenAssetBrowser,
   onStartRace,
 }) => {
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-6 md:p-10 pointer-events-none">
-      {/* Subtle left-side scrim for crisp typography contrast over the live 3D showcase */}
       <div
         className="fixed inset-y-0 left-0 w-full md:w-[540px] pointer-events-none"
         style={{
@@ -35,9 +51,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         }}
       />
 
-      {/* Top Brand & Primary Action Panel */}
       <div className="relative z-10 max-w-md my-auto pointer-events-auto">
-        {/* Bespoke Inline SVG Motorsport Emblem & Wordmark */}
         <div className="mb-4">
           <svg
             viewBox="0 0 360 88"
@@ -45,7 +59,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             role="img"
             aria-label="SECOND TAIL"
           >
-            {/* Dynamic dual-wing tail motif */}
             <path d="M6 18 L52 18 L40 34 L0 34 Z" fill="#dc2626" />
             <path d="M16 40 L62 40 L48 56 L8 56 Z" fill="#f8fafc" />
             <path d="M4 62 L38 62 L30 72 L0 72 Z" fill="#38bdf8" />
@@ -76,16 +89,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </svg>
         </div>
 
-        {/* Clean unboxed race metadata with typographic separators */}
-        <div className="flex items-center gap-2.5 text-sm text-neutral-300 mb-7 font-medium tracking-wide">
-          <span>Valkyrie GT-R</span>
-          <span aria-hidden="true" className="text-neutral-500">·</span>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-neutral-300 mb-6 font-medium tracking-wide">
+          <span className="text-white font-semibold">{playerVehicleLabel}</span>
+          <span aria-hidden="true" className="text-neutral-500">&middot;</span>
+          <span className="text-xs text-neutral-400">{formatRigTag(playerRigMode)}</span>
+          <span aria-hidden="true" className="text-neutral-500">&middot;</span>
           <span>3 Laps</span>
-          <span aria-hidden="true" className="text-neutral-500">·</span>
+          <span aria-hidden="true" className="text-neutral-500">&middot;</span>
           <span>4 GT Grid</span>
         </div>
 
-        {/* Track Conditions Selector */}
         <div className="mb-5">
           <div className="text-xs font-medium text-neutral-400 mb-2">
             Conditions
@@ -111,8 +124,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* Graphics Quality & Soundtrack Selectors */}
-        <div className="mb-7 flex flex-wrap gap-4">
+        <div className="mb-6 flex flex-wrap gap-4">
           <div>
             <div className="text-xs font-medium text-neutral-400 mb-2">
               Graphics
@@ -164,21 +176,49 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* Primary Start Race CTA */}
-        <button
-          type="button"
-          data-start="true"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onStartRace();
-          }}
-          className="px-8 py-3.5 bg-red-600 hover:bg-red-500 active:bg-red-700 text-white font-display font-bold text-lg tracking-wider rounded-lg transition-colors cursor-pointer shadow-lg shadow-red-950/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          Start Race
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            data-start="true"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStartRace();
+            }}
+            className="px-8 py-3.5 bg-red-600 hover:bg-red-500 active:bg-red-700 text-white font-display font-bold text-lg tracking-wider rounded-lg transition-colors cursor-pointer shadow-lg shadow-red-950/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            Start Race
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenGarage();
+            }}
+            className="px-4 py-3.5 bg-neutral-900/95 hover:bg-neutral-800 text-neutral-100 border border-white/15 text-xs font-semibold tracking-wide rounded-lg transition-colors cursor-pointer"
+          >
+            Garage (31)
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenAssetBrowser();
+            }}
+            className="px-4 py-3.5 bg-neutral-900/95 hover:bg-neutral-800 text-neutral-100 border border-white/15 text-xs font-semibold tracking-wide rounded-lg transition-colors cursor-pointer"
+          >
+            Surfaces &amp; Sky
+          </button>
+        </div>
+
+        {loadingLabel && (
+          <div className="mt-3 text-xs text-neutral-300 font-medium tracking-wide">
+            {loadingLabel}
+          </div>
+        )}
       </div>
 
-      {/* Single flat borderless control-hint line in bottom safe margin */}
       <div className="relative z-10 text-xs text-neutral-300/90 tracking-wide font-medium">
         W A S D / Arrows Drive · Space Handbrake · C Camera · R Reset · Esc Pause
       </div>

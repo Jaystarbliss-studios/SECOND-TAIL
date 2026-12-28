@@ -1,12 +1,19 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
+import type { LoadedPBRMaterialSet } from '../assets/AssetLoader';
 import type { ProceduralTextureSet } from '../materials/ProceduralTextures';
 import { TRACK_SAMPLE_COUNT, type TrackSpline } from '../racing/TrackSpline';
+
+export type TrackSurfaceTarget = 'asphalt' | 'apron' | 'terrain' | 'concrete';
 
 export interface BuiltTrackAssets {
   group: THREE.Group;
   asphaltMaterial: THREE.MeshStandardMaterial;
+  apronMaterial: THREE.MeshStandardMaterial;
+  terrainMaterial: THREE.MeshStandardMaterial;
+  concreteMaterial: THREE.MeshStandardMaterial;
   gantryLights: THREE.MeshStandardMaterial[];
+  applyPBRSurface: (target: TrackSurfaceTarget, pbr: LoadedPBRMaterialSet | null) => void;
   dispose: () => void;
 }
 
@@ -62,6 +69,7 @@ export function buildCircuitTrack(
   roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
   roadGeo.setAttribute('normal', new THREE.Float32BufferAttribute(roadNorm, 3));
   roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
+  roadGeo.setAttribute('uv2', new THREE.Float32BufferAttribute(roadUv, 2));
   roadGeo.setIndex(roadIdx);
   disposables.push(roadGeo);
 
@@ -79,13 +87,19 @@ export function buildCircuitTrack(
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
-  // --- 2. Runoff Apron / Gravel Shoulder ---
+  // --- 2. Runoff Apron / Gravel Shoulder (with calibrated UVs for ambientCG Gravel PBR) ---
   const apronPos: number[] = [];
   const apronNorm: number[] = [];
+  const apronUv: number[] = [];
   const apronIdx: number[] = [];
 
+  let apronDist = 0;
   for (let i = 0; i <= n; i++) {
     const s = track.samples[i % n];
+    const prev = track.samples[(i - 1 + n) % n];
+    if (i > 0) {
+      apronDist += s.position.distanceTo(prev.position);
+    }
     apronPos.push(
       s.position.x - s.right.x * shoulderW,
       s.position.y + 0.03,
@@ -95,6 +109,8 @@ export function buildCircuitTrack(
       s.position.z + s.right.z * shoulderW,
     );
     apronNorm.push(0, 1, 0, 0, 1, 0);
+    const vCoord = apronDist / 12;
+    apronUv.push(0, vCoord, 1, vCoord);
     if (i < n) {
       const b = i * 2;
       apronIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
@@ -103,14 +119,16 @@ export function buildCircuitTrack(
   const apronGeo = new THREE.BufferGeometry();
   apronGeo.setAttribute('position', new THREE.Float32BufferAttribute(apronPos, 3));
   apronGeo.setAttribute('normal', new THREE.Float32BufferAttribute(apronNorm, 3));
+  apronGeo.setAttribute('uv', new THREE.Float32BufferAttribute(apronUv, 2));
+  apronGeo.setAttribute('uv2', new THREE.Float32BufferAttribute(apronUv, 2));
   apronGeo.setIndex(apronIdx);
-  const apronMat = new THREE.MeshStandardMaterial({
+  const apronMaterial = new THREE.MeshStandardMaterial({
     color: 0x3b4048,
     roughness: 0.92,
     metalness: 0.04,
   });
-  disposables.push(apronGeo, apronMat);
-  const apronMesh = new THREE.Mesh(apronGeo, apronMat);
+  disposables.push(apronGeo, apronMaterial);
+  const apronMesh = new THREE.Mesh(apronGeo, apronMaterial);
   apronMesh.receiveShadow = true;
   group.add(apronMesh);
 
@@ -121,7 +139,7 @@ export function buildCircuitTrack(
   const curbIdx: number[] = [];
   let curbVertOffset = 0;
 
-  for (let side of [-1, 1]) {
+  for (const side of [-1, 1]) {
     for (let i = 0; i < n; i++) {
       const s0 = track.samples[i];
       const s1 = track.samples[(i + 1) % n];
@@ -227,7 +245,6 @@ export function buildCircuitTrack(
     group.add(railMesh);
   }
 
-  // Instanced guardrail steel posts every 3rd sample
   const postStep = 3;
   const postCount = Math.floor(n / postStep) * 2;
   const postGeo = new THREE.BoxGeometry(0.14, 0.96, 0.14);
@@ -281,7 +298,6 @@ export function buildCircuitTrack(
   sfLine.receiveShadow = true;
   group.add(sfLine);
 
-  // Starting grid slot markings behind Start/Finish
   const gridMarkMat = new THREE.MeshBasicMaterial({
     color: 0xf8fafc,
     transparent: true,
@@ -313,7 +329,6 @@ export function buildCircuitTrack(
     group.add(slotMesh);
   }
 
-  // Start/Finish Gantry Arch + 5 Countdown Lights
   const gantry = new THREE.Group();
   gantry.position.copy(sfSample.position);
   gantry.rotation.y = sfYaw;
@@ -367,8 +382,11 @@ export function buildCircuitTrack(
   }
   group.add(gantry);
 
-  // --- 6. Grandstand & Tall Timing Tower Landmark (Visible from Spawn!) ---
-  const grandstand = buildGrandstand(disposables);
+  // --- 6. Grandstand & Tall Timing Tower Landmark ---
+  const concreteMaterial = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+  disposables.push(concreteMaterial);
+
+  const grandstand = buildGrandstand(concreteMaterial, disposables);
   grandstand.position.set(
     sfSample.position.x + sfSample.right.x * (halfW + 14),
     sfSample.position.y,
@@ -377,7 +395,6 @@ export function buildCircuitTrack(
   grandstand.rotation.y = sfYaw;
   group.add(grandstand);
 
-  // Tall Race Control Tower near Turn 1 braking zone (landmark vista ahead of grid!)
   const towerSample = track.getSampleAt((track.startT + 0.13) % 1);
   const tower = buildTimingTower(disposables);
   tower.position.set(
@@ -415,35 +432,127 @@ export function buildCircuitTrack(
     colors[i * 3 + 2] = tmpColor.b;
   }
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const terrainUv = terrainGeo.attributes.uv;
+  if (terrainUv) {
+    terrainGeo.setAttribute('uv2', terrainUv.clone());
+  }
   terrainGeo.computeVertexNormals();
 
-  const terrainMat = new THREE.MeshStandardMaterial({
+  const terrainMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.94,
     metalness: 0.02,
   });
-  disposables.push(terrainGeo, terrainMat);
+  disposables.push(terrainGeo, terrainMaterial);
 
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMaterial);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
+
+  const applyPBRSurface = (target: TrackSurfaceTarget, pbr: LoadedPBRMaterialSet | null): void => {
+    if (target === 'asphalt') {
+      if (!pbr) {
+        asphaltMaterial.color.setHex(0xffffff);
+        asphaltMaterial.map = textures.asphaltMap;
+        asphaltMaterial.normalMap = null;
+        asphaltMaterial.bumpMap = textures.asphaltBump;
+        asphaltMaterial.bumpScale = 0.035;
+        asphaltMaterial.roughnessMap = null;
+        asphaltMaterial.aoMap = null;
+      } else {
+        asphaltMaterial.color.setHex(0xffffff);
+        asphaltMaterial.map = pbr.map;
+        asphaltMaterial.normalMap = pbr.normalMap;
+        asphaltMaterial.normalScale.set(0.75, 0.75);
+        asphaltMaterial.bumpMap = null;
+        asphaltMaterial.roughnessMap = pbr.roughnessMap;
+        asphaltMaterial.aoMap = pbr.aoMap;
+        asphaltMaterial.aoMapIntensity = 0.75;
+      }
+      asphaltMaterial.needsUpdate = true;
+      return;
+    }
+
+    if (target === 'apron') {
+      if (!pbr) {
+        apronMaterial.color.setHex(0x3b4048);
+        apronMaterial.map = null;
+        apronMaterial.normalMap = null;
+        apronMaterial.roughnessMap = null;
+        apronMaterial.aoMap = null;
+      } else {
+        apronMaterial.color.setHex(0xd4d4d8);
+        apronMaterial.map = pbr.map;
+        apronMaterial.normalMap = pbr.normalMap;
+        apronMaterial.normalScale.set(0.85, 0.85);
+        apronMaterial.roughnessMap = pbr.roughnessMap;
+        apronMaterial.aoMap = pbr.aoMap;
+      }
+      apronMaterial.needsUpdate = true;
+      return;
+    }
+
+    if (target === 'terrain') {
+      if (!pbr) {
+        terrainMaterial.color.setHex(0xffffff);
+        terrainMaterial.vertexColors = true;
+        terrainMaterial.map = null;
+        terrainMaterial.normalMap = null;
+        terrainMaterial.roughnessMap = null;
+        terrainMaterial.aoMap = null;
+      } else {
+        terrainMaterial.color.setHex(0xcbd5c0);
+        terrainMaterial.vertexColors = true;
+        terrainMaterial.map = pbr.map;
+        terrainMaterial.normalMap = pbr.normalMap;
+        terrainMaterial.normalScale.set(0.65, 0.65);
+        terrainMaterial.roughnessMap = pbr.roughnessMap;
+        terrainMaterial.aoMap = pbr.aoMap;
+      }
+      terrainMaterial.needsUpdate = true;
+      return;
+    }
+
+    if (target === 'concrete') {
+      if (!pbr) {
+        concreteMaterial.color.setHex(0x64748b);
+        concreteMaterial.map = null;
+        concreteMaterial.normalMap = null;
+        concreteMaterial.roughnessMap = null;
+        concreteMaterial.aoMap = null;
+      } else {
+        concreteMaterial.color.setHex(0xffffff);
+        concreteMaterial.map = pbr.map;
+        concreteMaterial.normalMap = pbr.normalMap;
+        concreteMaterial.roughnessMap = pbr.roughnessMap;
+        concreteMaterial.aoMap = pbr.aoMap;
+      }
+      concreteMaterial.needsUpdate = true;
+    }
+  };
 
   return {
     group,
     asphaltMaterial,
+    apronMaterial,
+    terrainMaterial,
+    concreteMaterial,
     gantryLights,
+    applyPBRSurface,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },
   };
 }
 
-function buildGrandstand(disposables: Array<{ dispose: () => void }>): THREE.Group {
+function buildGrandstand(
+  concreteMat: THREE.MeshStandardMaterial,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
   const gs = new THREE.Group();
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xb8c2cf, roughness: 0.58, metalness: 0.15 });
   const seatMat = new THREE.MeshStandardMaterial({ color: 0xc82828, roughness: 0.72 });
-  disposables.push(concreteMat, roofMat, seatMat);
+  disposables.push(roofMat, seatMat);
 
   const base = new THREE.Mesh(new THREE.BoxGeometry(11, 3.2, 54), concreteMat);
   base.position.set(0, 1.6, 0);
