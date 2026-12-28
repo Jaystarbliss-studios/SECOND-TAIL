@@ -139,14 +139,16 @@ export class GameRenderer {
       this.composer.addPass(new RenderPass(scene, camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.floor(width * 0.5), Math.floor(height * 0.5)),
-        0.18,
-        0.28,
-        1.45,
+        0.22,
+        0.24,
+        1.25,
       );
       this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
       this.gradingPass = new ShaderPass(ColorGradingShader);
       this.composer.addPass(this.gradingPass);
+      // OutputPass must remain last so tone mapping and sRGB conversion happen
+      // after grading, not before it.
+      this.composer.addPass(new OutputPass());
       this.setColorGrading(this.colorGrading);
     }
 
