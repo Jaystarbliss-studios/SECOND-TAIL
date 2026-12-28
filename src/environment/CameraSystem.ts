@@ -98,19 +98,23 @@ export class CameraSystem {
 
     let posLambda = 9.5;
     let lookLambda = 14.0;
-    let targetFov = 64 + Math.min(22, (s.speedKmh / 320) * 22);
+    // Keep the car's silhouette readable at racing speed. A large FOV sweep
+    // makes the car shrink just when the player needs to read bodywork and
+    // wheel orientation; use a restrained speed cue instead.
+    let targetFov = 62 + Math.min(9, (s.speedKmh / 320) * 9);
 
     if (this.mode === 'chase') {
-      // Smooth third-person chase rig with speed pullback and subtle lateral lag on turns
-      const speedPullback = Math.min(1.5, (s.speedKmh / 320) * 1.5);
-      const latOffset = -s.steerAngle * 1.25;
+      // Stable, close chase rig: enough pullback to see the racing line,
+      // without turning the car into a tiny object at high speed.
+      const speedPullback = Math.min(0.65, (s.speedKmh / 320) * 0.65);
+      const latOffset = -s.steerAngle * 1.0;
       this.desiredPos
-        .set(s.x, s.y + 2.52, s.z)
-        .addScaledVector(this.forward, -(6.1 + speedPullback))
+        .set(s.x, s.y + 2.48, s.z)
+        .addScaledVector(this.forward, -(5.75 + speedPullback))
         .addScaledVector(this.right, latOffset);
       this.desiredLook
-        .set(s.x, s.y + 1.05, s.z)
-        .addScaledVector(this.forward, 12.0);
+        .set(s.x, s.y + 1.02, s.z)
+        .addScaledVector(this.forward, 11.0);
     } else if (this.mode === 'bonnet') {
       const anchor = vehicle.visual.bonnetAnchor;
       this.desiredPos
@@ -122,7 +126,7 @@ export class CameraSystem {
         .addScaledVector(this.forward, 26);
       posLambda = 35;
       lookLambda = 35;
-      targetFov = 70 + Math.min(18, (s.speedKmh / 320) * 18);
+      targetFov = 68 + Math.min(9, (s.speedKmh / 320) * 9);
     } else if (this.mode === 'cockpit') {
       const anchor = vehicle.visual.cockpitAnchor;
       this.desiredPos
@@ -135,7 +139,7 @@ export class CameraSystem {
         .addScaledVector(this.right, -s.steerAngle * 3.8);
       posLambda = 45;
       lookLambda = 28;
-      targetFov = 72 + Math.min(14, (s.speedKmh / 320) * 14);
+      targetFov = 70 + Math.min(8, (s.speedKmh / 320) * 8);
     } else {
       // Cinematic sweeping angle
       this.cinematicAngle += dt * 0.45;
