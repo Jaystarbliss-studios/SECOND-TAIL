@@ -567,6 +567,10 @@ export class SecondTailGame {
   public setQuality(q: GraphicsQuality): void {
     this.quality = q;
     this.env.setQuality(q);
+    const maxAnisotropy = this.gameRenderer.getMaxAnisotropy();
+    this.assetLoader.setMaxAnisotropy(
+      q === 'high' ? maxAnisotropy : Math.min(4, maxAnisotropy),
+    );
     const w = Math.max(this.container.clientWidth, 320);
     const h = Math.max(this.container.clientHeight, 240);
     this.gameRenderer.configurePostProcessing(
