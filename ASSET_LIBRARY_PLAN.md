@@ -1,8 +1,20 @@
 # SECOND TAIL — Free Asset Library Plan
 
-## What this adds
+## Imported asset snapshot — 28 December 2026
 
-The repository now includes a download pipeline designed to add:
+The initial asset import has completed and the files are committed to the main branch:
+
+- 30 validated Mint car GLBs (all 30 download attempts succeeded).
+- 1,000 AmbientCG catalogue records for materials, terrain, HDRIs and 3D models.
+- 18 downloaded AmbientCG PBR/terrain packages, containing 125 extracted JPG/PNG image maps.
+- 5 downloaded 2K Poly Haven HDRIs.
+- 163 tracked asset files, approximately 231.6 MB in total, including catalogue metadata.
+
+The manifest at `public/assets/catalog/download-manifest.json` is the source of truth for file-level results.
+
+## What the downloader supports
+
+The repository includes a download pipeline designed to add:
 
 - 30 downloadable, generic-brand Mint vehicle GLBs.
 - A searchable metadata catalogue of up to 1,000 ambientCG assets covering PBR materials, terrains, HDRIs and 3D models.
