@@ -25,24 +25,29 @@ The repository already contains a functioning Three.js / React / Vite / TypeScri
 
 Build on those systems. Do not replace working gameplay, physics, AI, track, HUD, audio, camera or race logic unnecessarily.
 
-## 1. Download the assets
+## 1. Verify the already-imported assets
 
-Run the repository's asset downloader from the project root:
+The initial asset import has already completed and has been committed to main. Do not download the files again unless the manifest or local assets are missing or corrupted.
+
+First inspect:
+- public/assets/catalog/download-manifest.json
+- public/assets/catalog/ambientcg-library.json
+- public/assets/catalog/vehicle-library.json
+- ASSET_CREDITS.md
+
+The current verified import contains:
+- 30 Mint car GLBs.
+- 1,000 AmbientCG catalogue records (metadata index).
+- 18 downloaded AmbientCG PBR/terrain packages with 125 extracted JPG/PNG image maps.
+- 5 downloaded 2K Poly Haven HDRIs.
+
+Confirm the files listed in the manifest exist in the checkout. A future refresh can be performed with:
 
 ~~~bash
 npm run assets:download
 ~~~
 
-The default command is expected to:
-- Download 30 free Mint car GLBs listed in src/assets/vehicle-library.json.
-- Build a searchable catalogue of up to 1,000 ambientCG assets (materials, terrains, HDRIs and 3D models) in public/assets/catalog/ambientcg-library.json.
-- Download a compact starter set of high-relevance ambientCG PBR/terrain archives and extract them when an unzip utility is available.
-- Download a small starter set of 2K Poly Haven HDRIs.
-- Generate public/assets/catalog/download-manifest.json and ASSET_CREDITS.md.
-
-Read the generated manifest. Report failed items accurately. Do not claim that an asset is present unless the file exists and has been validated.
-
-Do not run --download-all-catalog by default. That can download a very large volume of data and bloat the repository. The 1,000-entry searchable catalogue is metadata for a large on-demand ecosystem; the starter subset contains the assets needed immediately by the game.
+The refresh command downloads a fresh catalogue and starter set. Do not run --download-all-catalog by default. The 1,000-entry catalogue is a searchable index, not 1,000 full binary texture packages; loading or downloading every record is not appropriate for the game's startup or main Git repository. Use the existing index for browsing and lazy/on-demand acquisition.
 
 ## 2. Integrate the 30 cars
 
